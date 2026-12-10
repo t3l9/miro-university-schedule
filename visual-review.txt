@@ -1,0 +1,127 @@
+GATE: OPEN 29 (rounds used up)
+
+Визуальное обновление редактора расписания по taste-skill 2.5.1.
+Источник: https://github.com/Leonxlnx/taste-skill
+Ограничение проверки: скилл проверяет маркетинговые страницы. Здесь сохранена рабочая таблица расписания с горизонтальной прокруткой, боковой навигацией и диалогами редактирования.
+
+Оформление: software; white-mint-tiles; Onest + JetBrains Mono; Lucide UI (ISC). Белый фон, графитовые действия, мятный акцент. Первый предложенный Schibsted Grotesk не содержит кириллицы (проверен глиф Р), поэтому выбран Onest из библиотеки скилла.
+Hero, фотографии, эффекты WebGL, промо-сцены и декоративные scroll moments не добавлялись: основной экран предназначен для составления расписания. Voice: technical-dry, русские учебные термины и краткие действия. Новые факты, отзывы, контакты, бренды и даты не придумывались.
+
+Проверки:
+- 24 автоматических теста API: PASS.
+- Браузерные сценарии: создание, общие группы, копирование, перенос, конфликты, удаление, настройки, JSON, печать, интерфейс публикации, мобильная форма: PASS.
+- 1440, 1024, 768, 390, 320 px: страница без горизонтального переполнения; формы и настройки доступны; поле примечания и сохранение доступны при прокрутке; первый Tab открывает переход к таблице; reduced motion отключает движения; ошибок JS и загрузки ресурсов нет.
+- Performance: 0 FAIL, 4 WARN; около 366 KiB ресурсов; три локальных файла шрифтов (около 287 KiB); CLS 0.000. Предупреждения: вес шрифтов выше рекомендованного порога WARN и SVG-иконки селекторов ошибочно считаются растровыми увеличенными изображениями.
+
+Результаты отдельных проверок taste-skill:
+- text-contrast: PASS
+- focus-visible: WARN
+- hidden-content: PASS
+- tap-size: WARN
+- collide: PASS
+- off-viewport: PASS
+- assets: PASS
+- card-family: PASS
+- button-styles: PASS
+- heading-scale: PASS
+
+Исключения (5; приняты gate):
+- copy-headline: main#main > section.intro > div > h1 "Расписание занятий"
+  The existing Russian application title literally names the university timetable category. The checker compares it to an English category string and cannot recognize that translation.
+- moment-none: (the page)
+  The user requested polishing a live timetable editor. A separate promotional scroll moment would displace the actual editing table; the app retains purpose-driven hover, press, focus and reduced-motion behavior.
+- row-lines: div#table-scroll "Загружаем расписание…День / пара1 курс2 "
+  The user's existing timetable editor has seventeen group columns. Horizontal scrolling is the required data-table interaction, with sticky day/pair columns and group/course filters; stacking columns would destroy the requested matrix.
+- overlap-text: section#workspace > div.table-footer > span.muted "I — нечётные · II — чётные · пг — подгру"
+  The reported Add label belongs to a row clipped by the timetable's overflow:auto viewport. The footer follows that viewport in normal flow; real Chrome screenshots show no painted overlap. This is a raw-rectangle false positive for a scrollable application table.
+- container: page
+  This is an existing application workspace with a navigation rail, not a marketing-page wrapper. Its working surface has equal gutters within the area beside that rail, verified at five widths.
+
+Оставшиеся 29 FAIL (не скрыты и не отмечены как PASS):
+1. hero-fill: section#workspace "Понедельник Вторник Среда Четверг Пятниц"
+   the next section shows on the first screen: it starts at 272px on a 900px screen (the hero ends at 207px)
+2. flush: p#term-description "Расписание занятий на осенний семестр"
+   its last line sits 2px above the rule on top of section#workspace
+3. nav: header.app-header
+   the nav has no bar, and its pieces sit past the content's edges (104-1408px against 104-1336px)
+4. cut-text: table#schedule-table > thead > tr.group-row > th:nth-of-type(7) "КМБО-22-25"
+   cut 78px at the right by the overflow of section#workspace
+5. text-only: section#workspace "Понедельник Вторник Среда Четверг Пятниц"
+   the closing section is only text: no picture, icon, mock or effect in it
+6. cta: section#workspace "Понедельник Вторник Среда Четверг Пятниц"
+   the last section before the footer ends with no button
+7. hero-screen: main#main > section.intro "2026/27 учебный год · Версия 1Расписание"
+   the hero ends at 207px on a 900px screen, 693px above the fold: it ends at the fold, 1px either way (SR-1)
+8. hero-screen: main#main > div.overview "17групп0занятий0преподавателейПустой шаб"
+   673px of the next section shows on the first screen (from 227px on a 900px screen): nothing below the hero shows at load (SR-1)
+9. section-height: main#main > p.bottom-note "Черновик сохраняется при добавлении и из"
+   the section is 21px tall (0 screens), 879px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+10. section-height: section#workspace "ПонедельникПнВторникВтСредаСрЧетвергЧтПя"
+   the section is 579px tall (0.6 screens), 321px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+11. section-air: main#main > div.overview / section#workspace
+   37px of air between the content of these two sections: 128-480px (64-600px WARN) (SR-3)
+12. section-air: main#main > p.bottom-note "Черновик сохраняется при добавлении и из"
+   the section shows no content: its content fills 0% of its 21px (55% or more) (SR-3)
+13. section-air: section#workspace > div.workspace-top "ПонедельникПнВторникВтСредаСрЧетвергЧтПя"
+   a bottom border across 100% of the container, between the section's content: sections and their parts are told apart by air and ground, not lines (SR-3)
+14. section-air: div#table-scroll "Загружаем расписание…День / пара1 курс2 "
+   a top border across 100% of the container, between the section's content: sections and their parts are told apart by air and ground, not lines (SR-3)
+15. section-air: section#workspace > div.table-footer "Кафедра ВМКафедра ВегиДругие кафедрыИзме"
+   a top border across 100% of the container, between the section's content: sections and their parts are told apart by air and ground, not lines (SR-3)
+16. one-section: main#main > section.intro > div > h1 "Расписание занятий"
+   the screen at scroll 0px (stride 0) shows 99px of section 1 and the heading of section 1 whole and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)
+17. container-edges: header.app-header "Учебный отдел/Расписание Черновик и доск"
+   the nav's content runs 104px from the left and 32px from the right (read from its outermost blocks: no .wrap): 104 and 32px are not one margin (one container, equal margins, 2px either way) (SR-6)
+18. container-edges: main#main > section.intro "2026/27 учебный год · Версия 1Расписание"
+   the content of section 1 runs 104px from the left and 32px from the right (read from its outermost blocks: no .wrap): 104 and 32px are not one margin (one container, equal margins, 2px either way) (SR-6)
+19. container-edges: main#main > div.overview "17групп0занятий0преподавателейПустой шаб"
+   the content of section 2 runs 104px from the left and 32px from the right (read from its outermost blocks: no .wrap): 104 and 32px are not one margin (one container, equal margins, 2px either way) (and 1 more like it: "ПонедельникПнВторникВтСр") (SR-6)
+20. container-edges: a.skip-link "Перейти к расписанию"
+   a <a> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)
+21. container-edges: aside.app-rail "API"
+   a <aside> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)
+22. container-edges: section#workspace > div.filters > label:nth-of-type(1) "КурсВсе курсы1 курс2 курс3 курс4 курсМаг"
+   1 text block starts on a left line at x 120, 16px from the container's left: text starts on the container's left, or on one split line (x 657, 768, 879) (SR-6)
+23. hero-fill: main#main > div.overview "17 групп 0 занятий 0 преподавателей Пуст"
+   the next section shows on the first screen: it starts at 309px on a 844px screen (the hero ends at 289px)
+24. flush: button#add-button "Добавить занятие"
+   its button sits 0px above the lower edge of section.intro, where the ground changes to div.overview
+25. flush: p#status-hint "Пустой шаблон готов. Начните с любой яче"
+   its last line sits 3px above the rule on top of section#workspace
+26. flush: nav#day-tabs "Пн Вт Ср Чт Пт Сб Неделя"
+   its first line sits 11px under the top edge of section#workspace, where the ground changes
+27. cut-text: table#schedule-table > thead > tr.group-row > th:nth-of-type(3) "КМБО-22-26"
+   cut 84px at the right by the overflow of section#workspace
+28. no-visual: section#workspace "Пн Вт Ср Чт Пт Сб Неделя Обновить Печать"
+   no picture, effect or mock in this section; a feature section needs a visual
+29. cta: main#main > p.bottom-note "Черновик сохраняется при добавлении и из"
+   the last section before the footer ends with no button
+
+Причины сохранения структуры: hero/section/CTA/visual требования относятся к промо-страницам; измерения container/nav не учитывают область справа от боковой панели; cut-text относится к соседнему столбцу за пределами прокручиваемого окна таблицы. Перестройка этих элементов в лендинг противоречила бы запросу на улучшение существующего редактора.
+
+Предупреждения consistency (как записаны скриптом):
+{'check': 'flush', 'where': 'nav#day-tabs "Понедельник Вторник Среда Четверг Пятниц"', 'msg': 'its first line sits 13px under the top edge of section#workspace, where the ground changes', 'fix': 'give the section its padding at the edge where the ground changes (the closing call keeps a clear gap above the footer)', 'widths': [1440], 'from': 'consistency'}
+{'check': 'copy-headline', 'where': 'main#main > section.intro > div > h1 "Расписание занятий"', 'msg': 'the h1 has 0 words (2 to 8 read at a glance)', 'fix': 'put the category noun in the h1 (and who it is for, or where), in 2 to 8 words', 'widths': [1440], 'from': 'consistency'}
+{'check': 'copy-actions', 'where': '(the page)', 'msg': 'the main action "Добавить занятие" does not read word for word the same in the closing section', 'fix': 'few actions, one wording: at most 2 in the hero, the main action word for word in nav, hero and close', 'widths': [1440], 'from': 'consistency'}
+{'check': 'tilt', 'where': 'tbody > tr:nth-of-type(1) > th.day > span.day-full "Понедельник"', 'msg': 'rotated -180.0° (inside a held section or scroll scene, whose motion --quick does not check)', 'fix': 'set it straight', 'widths': [1440, 390], 'from': 'consistency'}
+{'check': 'nav-family', 'where': 'aside.app-rail', 'msg': "the nav's links and actions use 2 type families (Onest, JetBrains Mono)", 'fix': 'keep one nav on every screen: the same bar, fill, links and type', 'widths': [1440], 'from': 'consistency'}
+{'check': 'label-centre', 'where': 'button#publish-button "Опубликовать на доску"', 'msg': 'its label sits 25px off-centre (42px of room at the left, 17px at the right) (and 1 more like it: "Добавить занятие")', 'fix': 'centre the label in its button, or fill the empty side with an icon', 'widths': [1440], 'from': 'consistency'}
+{'check': 'stranded-action', 'where': 'button#add-button "Добавить занятие"', 'msg': 'stands 806px across from the nearest text of its block ("Расписание занятий")', 'fix': 'put the button under or beside the text it belongs to', 'widths': [1440], 'from': 'consistency'}
+{'check': 'copy-length', 'where': 'section#workspace "Понедельник Вторник Среда Четверг Пятниц"', 'msg': '1 section over 90 words a screen outside the UI mocks ("Понедельник Вторник Сред" 189); 102 words a screen across the page (204 words in 2 screens): a tech page says it in about 80 or fewer', 'fix': 'cut every section to its heading, one line and the product UI: the UI says the rest; no second paragraph, no list of feature sentences', 'widths': [1440], 'from': 'consistency'}
+{'check': 'focus-visible', 'where': 'select#course-filter "Все курсы 1 курс 2 курс 3 курс 4 курс Ма"', 'msg': 'Tab stop 22, select "Все курсы 1 курс 2 курс 3 курс 4 курс Магистратура": its focus ring fades in instead of showing at once', 'fix': "keep the kit's ring (system.css :focus-visible, 2px in --action, there at once); a control that hides itself shows on focus", 'widths': [1440], 'from': 'consistency'}
+{'check': 'focus-visible', 'where': 'select#group-filter "Все группы КМБО-21-26 КМБО-22-26 КМБО-23"', 'msg': 'Tab stop 23, select "Все группы КМБО-21-26 КМБО-22-26 КМБО-23-26 КМБО-2": its focus ring fades in instead of showing at once', 'fix': "keep the kit's ring (system.css :focus-visible, 2px in --action, there at once); a control that hides itself shows on focus", 'widths': [1440], 'from': 'consistency'}
+{'check': 'focus-visible', 'where': 'select#week-filter "Все недели 1 неделя · I 2 неделя · II 3 "', 'msg': 'Tab stop 24, select "Все недели 1 неделя · I 2 неделя · II 3 неделя · I": its focus ring fades in instead of showing at once', 'fix': "keep the kit's ring (system.css :focus-visible, 2px in --action, there at once); a control that hides itself shows on focus", 'widths': [1440], 'from': 'consistency'}
+{'check': 'focus-visible', 'where': 'input#search-filter', 'msg': 'Tab stop 25, input "": its focus ring fades in instead of showing at once', 'fix': "keep the kit's ring (system.css :focus-visible, 2px in --action, there at once); a control that hides itself shows on focus", 'widths': [1440], 'from': 'consistency'}
+{'check': 'skip-link', 'where': 'a.skip-link "Перейти к расписанию"', 'msg': 'the first Tab stop is "Перейти к расписанию", not a skip link: a keyboard user tabs through the whole nav on every visit', 'fix': 'add the starter\'s skip link as the header\'s first child: <a class="skip-link" href="#top">Skip to content</a>', 'widths': [1440], 'from': 'consistency'}
+{'check': 'share-meta', 'where': 'head', 'msg': 'the head lacks og:title, og:description, og:image, twitter:card: a shared link shows no picture or title of its own', 'fix': 'copy the head block of starter.html: og tags, twitter:card, the icon and theme-color (references/system.md, Head)', 'widths': [1440], 'from': 'consistency'}
+{'check': 'tap-size', 'where': 'header.app-header > a.brand "Учебный отдел"', 'msg': 'a 124x20px tap target: under the 44px a phone needs', 'fix': 'make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box', 'widths': [390, 320], 'from': 'consistency'}
+{'check': 'tap-size', 'where': 'a#board-link "Открыть доску"', 'msg': 'a 111x17px tap target: under the 44px a phone needs', 'fix': 'make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box', 'widths': [390, 320], 'from': 'consistency'}
+{'check': 'section-gaps', 'where': 'main#main > section.intro / main#main > div.overview', 'msg': '20px between these sections, -26% against the median 27px', 'fix': 'use one gap between sections (all within 25% of each other)', 'widths': [390], 'from': 'consistency'}
+{'check': 'section-gaps', 'where': 'main#main > div.overview / section#workspace', 'msg': '34px between these sections, +26% against the median 27px', 'fix': 'use one gap between sections (all within 25% of each other)', 'widths': [390], 'from': 'consistency'}
+{'check': 'nav-family', 'where': 'header.app-header', 'msg': "the nav's links come in 2 sizes (13, 16px)", 'fix': 'keep one nav on every screen: the same bar, fill, links and type', 'widths': [390], 'from': 'consistency'}
+{'check': 'copy-em-dash', 'msg': '3 em dashes in the body (budget 2)', 'fix': 'use a comma, a colon, parentheses or a full stop where each is natural (references/copy-tells.md)', 'widths': [], 'from': 'copy', 'where': '(the copy)', 'exact': False}
+{'check': 'copy-stat-strip', 'msg': 'stat strip x1', 'fix': 'a strip only of figures the brief gives (a price, hours, a count); otherwise put each number in the sentence it proves, or leave it out (references/copy-tells.md)', 'widths': [], 'from': 'copy', 'where': 'copy x1: "17 / 0 / 0 / 1 / 2 / ..."', 'exact': False}
+
+Макет и доступность проверены на настоящих скриншотах Chrome. Шрифты и иконки локальные, лицензии находятся в app/static/fonts/ и app/static/icons/icons-credits.json. Пользовательский черновик, API и опубликованная доска не изменялись.
+
+Скриншоты: artifacts/visual/desktop.png, mobile.png, mobile-form.png.

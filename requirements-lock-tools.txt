@@ -1,0 +1,2 @@
+# Separate maintenance environment only.
+-r requirements/lock-tools.txt

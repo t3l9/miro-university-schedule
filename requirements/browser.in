@@ -1,0 +1,3 @@
+-r test.in
+playwright==1.65.3
+-c test.txt

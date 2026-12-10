@@ -1,0 +1,3 @@
+-r runtime.in
+httpx==0.29.0
+-c runtime.txt

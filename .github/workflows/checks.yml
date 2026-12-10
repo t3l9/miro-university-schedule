@@ -1,0 +1,49 @@
+name: Reproducible checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CNVS_BOARD_ID: ci-test
+      CNVS_BOARD_KEY: ''
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - name: Check Python and install runtime
+        run: |
+          python scripts/check_python.py
+          python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+          python -m pip check
+      - name: Unit and API tests without browser dependencies
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
+          python -m pip check
+          python -m unittest discover -s tests -v
+          node --check app/static/planner.js
+      - name: Install pinned browser tooling
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-browser.txt
+          python -m pip check
+      - name: Install versioned Chromium (Linux)
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps --only-shell chromium
+      - name: Install versioned Chromium (macOS)
+        if: runner.os == 'macOS'
+        run: python -m playwright install --only-shell chromium
+      - name: Isolated browser scenarios
+        run: python tests/run_browser.py

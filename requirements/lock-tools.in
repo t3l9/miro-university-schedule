@@ -1,0 +1,3 @@
+# Used only to regenerate dependency locks, never needed on the service host.
+pip-tools==7.7.0
+pip==26.3

@@ -1,0 +1,31 @@
+[Unit]
+Description=University schedule API
+After=network.target
+
+[Service]
+Type=simple
+User=university-schedule
+Group=university-schedule
+WorkingDirectory=/opt/university-schedule/current
+EnvironmentFile=/etc/university-schedule.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=APP_RELOAD=0
+Environment=APP_HOST=127.0.0.1
+Environment=APP_PORT=5001
+Environment=STORAGE_FILE=/var/lib/university-schedule/cnvs-storage.json
+Environment=PLANNER_STORAGE_FILE=/var/lib/university-schedule/planner-storage.json
+Environment=BACKUP_DIR=/var/lib/university-schedule/backups
+ExecStart=/opt/university-schedule/current/.venv/bin/python run.py --production
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=150
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/university-schedule
+
+[Install]
+WantedBy=multi-user.target

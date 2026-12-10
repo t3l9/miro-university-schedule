@@ -1,0 +1,2 @@
+# Unit/API tests, including the complete runtime. No browser download required.
+-r requirements/test.txt

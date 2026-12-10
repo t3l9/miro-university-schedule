@@ -1,0 +1,2 @@
+# Runtime + unit/API + Playwright. Install its versioned Chromium separately.
+-r requirements/browser.txt

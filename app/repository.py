@@ -1,0 +1,304 @@
+"""SQLite state, immutable academic history, and cross-process operation gate."""
+from contextlib import contextmanager, closing
+from datetime import datetime, timezone
+from functools import lru_cache
+import json
+from pathlib import Path
+import sqlite3
+import threading
+import time
+
+HISTORY_LIMIT = 100
+
+
+class StateRepository:
+    def __init__(self, source, loader, validator, project, migrate):
+        self.validator, self.project, self.migrate = validator, project, migrate
+        self.source = Path(source)
+        self.path = Path(str(self.source) + '.sqlite3')
+        self.local = threading.local()
+        self.mutex = threading.RLock()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as connection:
+            try:
+                deadline = time.monotonic() + 30
+                while True:
+                    try:
+                        connection.execute('PRAGMA journal_mode=WAL')
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if exc.sqlite_errorcode not in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED) or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(.05)
+                connection.execute('BEGIN IMMEDIATE')
+                version = connection.execute('PRAGMA user_version').fetchone()[0]
+                if version not in (0,1,2):
+                    raise RuntimeError('Неизвестная версия схемы SQLite; обновите сервис.')
+                tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if version >= 1 and not {'state','publication_jobs','academic_history'} <= tables:
+                    raise RuntimeError('Схема SQLite повреждена; автоматическое создание пустых таблиц запрещено.')
+                connection.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL, previous TEXT)')
+                connection.execute('''CREATE TABLE IF NOT EXISTS publication_jobs (
+                    id TEXT PRIMARY KEY, stage TEXT NOT NULL, snapshot TEXT NOT NULL,
+                    plan TEXT, result TEXT, owner TEXT, lease_until REAL NOT NULL DEFAULT 0,
+                    error TEXT, created_at REAL NOT NULL)''')
+                connection.execute('''CREATE TABLE IF NOT EXISTS academic_history (
+                    revision INTEGER PRIMARY KEY, document TEXT NOT NULL,
+                    created_at TEXT NOT NULL, reason TEXT NOT NULL, lesson_count INTEGER NOT NULL)''')
+                row = connection.execute('SELECT value,previous FROM state WHERE id=1').fetchone()
+                if row is None and 'state' in tables:
+                    raise RuntimeError('Строка состояния отсутствует; повторный импорт или сброс запрещён.')
+                try:
+                    value = json.loads(row['value']) if row else loader(self.source)
+                except (ValueError,TypeError) as exc:
+                    raise RuntimeError('Повреждено состояние; автоматический сброс запрещён.') from exc
+                current = self._checked(value,migrate=True)
+                if row:
+                    connection.execute('UPDATE state SET value=? WHERE id=1',(json.dumps(current,ensure_ascii=False),))
+                else:
+                    connection.execute('INSERT INTO state(id,value) VALUES(1,?)',(json.dumps(current,ensure_ascii=False),))
+                if row and row['previous'] is not None:
+                    previous = self._checked(json.loads(row['previous']),migrate=True)
+                    connection.execute('UPDATE state SET previous=? WHERE id=1',(json.dumps(self._clean_previous(previous),ensure_ascii=False),))
+                    if previous['revision'] < current['revision']:
+                        self._record(connection,previous,'previous-at-migration')
+                    elif version == 0:
+                        connection.execute('UPDATE state SET previous=NULL WHERE id=1')
+                if version < 2:
+                    for historical in connection.execute('SELECT revision,document FROM academic_history').fetchall():
+                        document=json.loads(historical['document'])
+                        candidate={**document,'publication':None} if 'settings' in document else document
+                        upgraded=self._checked(candidate,migrate=True)
+                        connection.execute('UPDATE academic_history SET document=? WHERE revision=?',
+                            (json.dumps(self.project(upgraded),ensure_ascii=False),historical['revision']))
+                self._record(connection,current,'migration' if version == 0 else 'initial')
+                connection.execute('PRAGMA user_version=2')
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
+    def connect(self):
+        connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        connection.execute('PRAGMA synchronous=FULL')
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    @contextmanager
+    def transaction(self):
+        if getattr(self.local,'connection',None) is not None:
+            yield self.local.connection
+            return
+        connection = self.connect()
+        try:
+            connection.execute('BEGIN IMMEDIATE')
+            self.local.connection = connection
+            yield connection
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            self.local.connection = None
+            connection.close()
+
+    def _checked(self, state, migrate=False):
+        try:
+            if not isinstance(state,dict):
+                raise ValueError('Состояние должно быть объектом')
+            if migrate:
+                state = self.migrate(state)
+            self.validator(state)
+            return state
+        except (ValueError,KeyError,TypeError) as exc:
+            raise RuntimeError('Некорректная схема хранилища. Данные не сброшены; используйте проверенную копию или историю.') from exc
+
+    def read(self, previous=False):
+        connection = getattr(self.local,'connection',None)
+        own = connection is None
+        if own:
+            connection = self.connect()
+        try:
+            row = connection.execute('SELECT previous,value FROM state WHERE id=1').fetchone()
+            if row is None:
+                raise RuntimeError('В БД отсутствует состояние; автоматический сброс запрещён.')
+            raw = row['previous' if previous else 'value']
+            if raw is None:
+                return None
+            try:
+                return self._checked(json.loads(raw))
+            except ValueError as exc:
+                raise RuntimeError('Повреждён JSON в SQLite; автоматический сброс запрещён.') from exc
+        finally:
+            if own:
+                connection.close()
+
+    def _record(self, connection, state, reason):
+        document = self.project(state)
+        connection.execute('''INSERT OR IGNORE INTO academic_history
+            (revision,document,created_at,reason,lesson_count) VALUES(?,?,?,?,?)''',
+            (state['revision'],json.dumps(document,ensure_ascii=False),
+             state.get('updated_at') or datetime.now(timezone.utc).isoformat(),reason,len(state['lessons'])))
+        connection.execute('DELETE FROM academic_history WHERE revision NOT IN (SELECT revision FROM academic_history ORDER BY revision DESC LIMIT ?)',(HISTORY_LIMIT,))
+
+    def _clean_previous(self, state):
+        previous = self.project(state)
+        if 'settings' in previous:
+            previous['publication'] = None
+        return previous
+
+    def write(self, state, *, academic=False, reason='change'):
+        self._checked(state)
+        encoded = json.dumps(state,ensure_ascii=False)
+        with self.transaction() as connection:
+            current = self.read()
+            if academic:
+                if state['revision'] != current['revision'] + 1:
+                    raise ValueError('Учебная ревизия должна увеличиваться на единицу')
+                self._record(connection,state,reason)
+                connection.execute('UPDATE state SET previous=?,value=? WHERE id=1',
+                                   (json.dumps(self._clean_previous(current),ensure_ascii=False),encoded))
+            else:
+                if self.project(state) != self.project(current):
+                    raise ValueError('Учебные данные нельзя изменять технической записью')
+                connection.execute('UPDATE state SET value=? WHERE id=1',(encoded,))
+
+    def history(self):
+        with closing(self.connect()) as connection:
+            return [dict(row) for row in connection.execute('SELECT revision,created_at,reason,lesson_count FROM academic_history ORDER BY revision DESC')]
+
+    def historical(self, revision):
+        connection = getattr(self.local,'connection',None)
+        own = connection is None
+        if own:
+            connection = self.connect()
+        try:
+            row = connection.execute('SELECT document FROM academic_history WHERE revision=?',(revision,)).fetchone()
+            if row is None:
+                raise LookupError('Учебная ревизия не найдена в истории')
+            try:
+                document = json.loads(row['document'])
+                self._checked({**document,'publication':None} if 'settings' in document else document)
+                if document['revision'] != revision:
+                    raise ValueError('Ревизия снимка не совпадает с ключом истории')
+                return document
+            except (ValueError,TypeError) as exc:
+                raise RuntimeError('Повреждён снимок истории; восстановление отменено.') from exc
+        finally:
+            if own:
+                connection.close()
+
+    @contextmanager
+    def operation(self):
+        with self.mutex:
+            if getattr(self.local,'operation',False):
+                yield
+                return
+            gate = sqlite3.connect(str(self.path)+'.operations',timeout=300,isolation_level=None)
+            try:
+                gate.execute('BEGIN IMMEDIATE')
+                self.local.operation = True
+                yield
+            finally:
+                self.local.operation = False
+                gate.rollback()
+                gate.close()
+
+
+@lru_cache(maxsize=128)
+def repository(source, loader, validator, project, migrate):
+    return StateRepository(source,loader,validator,project,migrate)
+
+
+class PublicationRepository:
+    """Durable job transitions and publication-pointer switch in the same DB.
+
+    Call enqueue inside the schedule service's revision-checked transaction.
+    SQL, JSON persistence, lease renewal and owner fencing stay in this module.
+    """
+    LEASE_SECONDS = 120
+
+    def __init__(self, state_repository):
+        self._state_store = state_repository
+
+    def enqueue(self, state, snapshot, *, total):
+        import uuid
+        job_id = uuid.uuid4().hex
+        with self._state_store.transaction() as connection:
+            connection.execute('INSERT INTO publication_jobs(id,stage,snapshot,created_at) VALUES(?,?,?,?)',
+                (job_id,'queued',json.dumps(snapshot,ensure_ascii=False),time.time()))
+            state['publication'] = {**(state.get('publication') or {}),'job_id':job_id,
+                'status':'running','phase':'queued','completed':0,'total':total,
+                'error':None,'target_revision':state['revision']}
+            self._state_store.write(state)
+            return dict(state['publication'])
+
+    def claim(self):
+        import uuid
+        from .publication_contracts import PublicationJob
+        now = time.time()
+        with self._state_store.transaction() as connection:
+            row = connection.execute("SELECT * FROM publication_jobs WHERE stage NOT IN ('done','error') AND lease_until<=? ORDER BY created_at LIMIT 1",(now,)).fetchone()
+            if row is None:
+                return None
+            owner = uuid.uuid4().hex
+            connection.execute('UPDATE publication_jobs SET owner=?,lease_until=? WHERE id=?',
+                               (owner,now+self.LEASE_SECONDS,row['id']))
+            try:
+                snapshot = json.loads(row['snapshot'])
+                plan = json.loads(row['plan']) if row['plan'] is not None else None
+                receipt = json.loads(row['result']) if row['result'] is not None else None
+                if not isinstance(snapshot,dict) or any(value is not None and not isinstance(value,dict) for value in (plan,receipt)):
+                    raise ValueError('Job records must be JSON objects')
+            except (ValueError,TypeError):
+                error = 'Повреждено сохранённое задание публикации; внешняя запись не выполнялась.'
+                connection.execute("UPDATE publication_jobs SET stage='error',error=?,lease_until=0 WHERE id=?",(error,row['id']))
+                state = self._state_store.read()
+                if (state.get('publication') or {}).get('job_id') == row['id']:
+                    state['publication'].update(status='error',phase='error',error=error)
+                    self._state_store.write(state)
+                return None
+            return PublicationJob(id=row['id'],owner=owner,stage=row['stage'],
+                snapshot=snapshot,plan=plan,receipt=receipt)
+
+    def _transition(self, job, stage, *, plan=None, receipt=None, error=None, board=None):
+        from .publication_contracts import LostOwnership
+        with self._state_store.transaction() as connection:
+            changed = connection.execute('''UPDATE publication_jobs SET stage=?,plan=COALESCE(?,plan),
+                result=COALESCE(?,result),error=?,lease_until=?
+                WHERE id=? AND owner=? AND lease_until>?''',
+                (stage,json.dumps(plan) if plan is not None else None,
+                 json.dumps(receipt) if receipt is not None else None,error,
+                 0 if stage in ('done','error') else time.time()+self.LEASE_SECONDS,
+                 job.id,job.owner,time.time())).rowcount
+            if not changed:
+                raise LostOwnership()
+            state = self._state_store.read()
+            pub = state.get('publication') or {}
+            if pub.get('job_id') != job.id:
+                raise LostOwnership()
+            pub.update(phase=stage,error=error)
+            if stage == 'error':
+                pub['status'] = 'error'
+            if board is not None:
+                pub.update(status='done',board_id=board.board_id,board_url=board.url,
+                    image_ids=list(board.image_ids),completed=len(board.image_ids),
+                    published_revision=job.snapshot['revision'],
+                    published_at=datetime.now(timezone.utc).isoformat())
+            state['publication'] = pub
+            self._state_store.write(state)
+
+    def prepared(self, job, plan):
+        self._transition(job,'prepared',plan=plan)
+
+    def submitting(self, job):
+        self._transition(job,'submitting')
+
+    def received(self, job, receipt):
+        self._transition(job,'verifying',receipt=receipt)
+
+    def complete(self, job, board):
+        self._transition(job,'done',board=board)
+
+    def fail(self, job, error):
+        self._transition(job,'error',error=error)

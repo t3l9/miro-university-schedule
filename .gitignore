@@ -1,0 +1,16 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+cnvs-storage.json
+cnvs-storage.json.tmp
+storage.json
+backups/
+planner-storage*.json
+planner-storage*.tmp
+.taste-skill/
+
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.operations
+*.sqlite3.operations-*
