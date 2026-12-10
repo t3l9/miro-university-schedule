@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import schedule, storage
+from . import observability as obs
 from .weekly_operations import PendingOperationError
 from .config import DAYS, TIME_SLOTS, COLORS_BY_TYPE, FORMAT_ICONS, WEEKS, WEEK_LABELS, WEEK_BOTH
 from .cnvs_client import CnvsError
@@ -195,13 +196,23 @@ class ErrorResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app):
     from . import planner, planner_publish, cnvs_client
-    storage.initialize()  # import weekly JSON once, without changing it
-    stop, thread = planner_publish.start_worker(planner.publication_jobs(),cnvs_client.SemesterBoardAdapter())
+    obs.configure_logging()
+    app.state.stopping=False
+    app.state.publication_worker=None
+    try:
+        storage.initialize()  # Import once, without changing the source JSON.
+        worker=planner_publish.start_worker(planner.publication_jobs(),cnvs_client.SemesterBoardAdapter())
+    except Exception as exc:
+        app.state.stopping=True
+        obs.event('startup_failed',level=40,**obs.diagnostic(exc,'startup'))
+        raise
+    app.state.publication_worker=worker
     try:
         yield
     finally:
-        stop.set()
-        await asyncio.to_thread(thread.join, 5)
+        from .config import PUBLICATION_SHUTDOWN_SECONDS
+        app.state.stopping=True
+        await asyncio.to_thread(worker.close,PUBLICATION_SHUTDOWN_SECONDS)
 
 
 app = FastAPI(
@@ -221,11 +232,12 @@ app = FastAPI(
 )
 
 
+app.add_middleware(obs.RequestLogMiddleware)
+
 # ---- Обработчики ошибок ----
 # ValueError из бизнес-логики -> 400, LookupError -> 404, CnvsError -> прокидываем код cnvs.app.
 # Неожиданные ошибки логируются на сервере.
 
-import traceback
 
 
 @app.exception_handler(ValueError)
@@ -248,11 +260,7 @@ async def _cnvs_error_handler(_, exc: CnvsError):
 
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(_, exc: Exception):
-    # Печатаем в консоль uvicorn полный traceback
-    tb = traceback.format_exc()
-    print(tb)
-    # И возвращаем краткое сообщение клиенту (без чувствительных деталей).
-    # В режиме разработки кладём type/msg, чтобы видеть прямо в Swagger.
+    obs.event('request_failed',level=40,**obs.diagnostic(exc,'request'))
     return JSONResponse(
         status_code=500,
         content={
@@ -464,7 +472,6 @@ def board_restore():
 
 
 # Семестровый редактор работает с отдельным черновиком и не меняет старую недельную сетку.
-from fastapi.staticfiles import StaticFiles
 from .planner_api import router as planner_router, STATIC
 from .planner import ConflictError
 
@@ -475,7 +482,8 @@ async def _planner_conflict_handler(_, exc: ConflictError):
 
 
 app.include_router(planner_router)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+from .assets import RevalidatedStaticFiles
+app.mount('/static', RevalidatedStaticFiles(directory=STATIC), name='static')
 
 
 @app.exception_handler(PendingOperationError)
@@ -491,3 +499,33 @@ def board_operation():
 @app.post('/api/board/operations/{operation_id}/{action}', tags=['Board'], summary='Завершить или отменить недельную операцию')
 def recover_board_operation(operation_id: str, action: Literal['complete','cancel']):
     return schedule.recover_operation(operation_id,action)
+
+
+class ReadinessChecks(BaseModel):
+    planner: bool
+    weekly: bool
+    worker: bool
+    stopping: bool
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal['ready','not_ready']
+    checks: ReadinessChecks
+
+
+@app.get('/api/ready',response_model=ReadinessResponse,tags=['Health'],
+         responses={503:{'model':ReadinessResponse}},summary='Готовность локальных хранилищ и фонового исполнителя')
+def ready():
+    from . import planner
+    checks={}
+    for name,probe in [('planner',planner.check_ready),('weekly',storage.check_ready)]:
+        try:
+            probe();checks[name]=True
+        except Exception as exc:
+            checks[name]=False
+            obs.event('readiness_failed',level=40,component=name,**obs.diagnostic(exc,'readiness'))
+    worker=getattr(app.state,'publication_worker',None)
+    checks.update(worker=bool(worker and worker.ready()),stopping=bool(getattr(app.state,'stopping',True)))
+    available=checks['planner'] and checks['weekly'] and checks['worker'] and not checks['stopping']
+    value=ReadinessResponse(status='ready' if available else 'not_ready',checks=ReadinessChecks(**checks))
+    return JSONResponse(value.model_dump(),status_code=200 if available else 503)

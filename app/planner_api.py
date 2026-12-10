@@ -2,13 +2,14 @@
 from pathlib import Path
 from typing import Annotated
 from fastapi import APIRouter, Header, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import planner
 from . import planner_contracts as models
 from .planner_http import PlannerRoute, revision, error_response
 from .resources import ResourceCatalog
+from .assets import Assets
 
 ERRORS={status:{'model':models.ApiError,'description':description} for status,description in {
     400:'Недопустимая операция или формат If-Match',404:'Объект не найден',
@@ -16,6 +17,7 @@ ERRORS={status:{'model':models.ApiError,'description':description} for status,de
     500:'Ошибка сервиса; данные не сбрасываются'}.items()}
 router=APIRouter(route_class=PlannerRoute,responses=ERRORS)
 STATIC=Path(__file__).parent/'static'
+ASSETS=Assets(STATIC)
 OptionalMatch=Annotated[str|None,Header(max_length=32,description='Необязательная ревизия. Если передана, должна совпасть с текущей.')]
 RequiredMatch=Annotated[str,Header(max_length=32,description='Обязательная текущая ревизия из GET /api/planner (поле revision или ETag). Число либо число в двойных кавычках; без *, W/ и списков. Несовпадение: 409.')]
 
@@ -25,11 +27,15 @@ def etag(response,number):
 
 
 @router.get('/',include_in_schema=False)
-def editor():return FileResponse(STATIC/'index.html')
+def editor():return ASSETS.page('index.html')
 
 
 @router.get('/print',include_in_schema=False)
-def print_view():return FileResponse(STATIC/'print.html')
+def print_view():return ASSETS.page('print.html')
+
+
+@router.api_route('/static/'+ASSETS.version+'/{path:path}',methods=['GET','HEAD'],include_in_schema=False)
+def versioned_asset(path:str,request:Request):return ASSETS.response(path,request)
 
 
 @router.get('/api/planner',tags=['Planner'],response_model=models.PlannerView)
@@ -130,3 +136,7 @@ def catalog(response:Response):
 @router.put('/api/planner/resources',tags=['Resources'],response_model=models.PlannerView)
 def update_catalog(body:ResourceCatalog,response:Response,if_match:RequiredMatch):
     data=planner.update_resources(body,expected=revision(if_match));etag(response,data['revision']);return data
+
+
+@router.get('/api/planner/publications/{job_id}/diagnostic',tags=['Planner'],response_model=models.PublicationDiagnostic)
+def publication_diagnostic(job_id:str):return planner.publication_diagnostic(job_id)

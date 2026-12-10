@@ -7,8 +7,27 @@ from pathlib import Path
 import sqlite3
 import threading
 import time
+from urllib.parse import quote
+from . import observability as obs
 
 HISTORY_LIMIT = 100
+
+
+def check_ready(source,validator):
+    database=Path(str(Path(source).resolve())+'.sqlite3')
+    # Never create a missing DB, migrate, commit or inspect external services.
+    with closing(sqlite3.connect('file:'+quote(str(database))+'?mode=rw',uri=True,
+                               timeout=.25,isolation_level=None)) as connection:
+        if connection.execute('PRAGMA user_version').fetchone()[0]!=3:
+            raise RuntimeError('Unexpected database schema')
+        connection.execute('BEGIN IMMEDIATE')
+        try:
+            row=connection.execute('SELECT value FROM state WHERE id=1').fetchone()
+            if row is None:raise RuntimeError('Missing state')
+            validator(json.loads(row[0]))
+            connection.execute('SELECT context,diagnostic FROM publication_jobs LIMIT 0')
+            connection.execute('SELECT revision FROM academic_history LIMIT 0')
+        finally:connection.rollback()
 
 
 class StateRepository:
@@ -32,7 +51,7 @@ class StateRepository:
                         time.sleep(.05)
                 connection.execute('BEGIN IMMEDIATE')
                 version = connection.execute('PRAGMA user_version').fetchone()[0]
-                if version not in (0,1,2):
+                if version not in (0,1,2,3):
                     raise RuntimeError('Неизвестная версия схемы SQLite; обновите сервис.')
                 tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if version >= 1 and not {'state','publication_jobs','academic_history'} <= tables:
@@ -45,6 +64,11 @@ class StateRepository:
                 connection.execute('''CREATE TABLE IF NOT EXISTS academic_history (
                     revision INTEGER PRIMARY KEY, document TEXT NOT NULL,
                     created_at TEXT NOT NULL, reason TEXT NOT NULL, lesson_count INTEGER NOT NULL)''')
+                columns={row[1] for row in connection.execute('PRAGMA table_info(publication_jobs)')}
+                for name in ('context','diagnostic'):
+                    if name not in columns:
+                        if version==3:raise RuntimeError('Схема заданий повреждена')
+                        connection.execute(f'ALTER TABLE publication_jobs ADD COLUMN {name} TEXT')
                 row = connection.execute('SELECT value,previous FROM state WHERE id=1').fetchone()
                 if row is None and 'state' in tables:
                     raise RuntimeError('Строка состояния отсутствует; повторный импорт или сброс запрещён.')
@@ -72,7 +96,7 @@ class StateRepository:
                         connection.execute('UPDATE academic_history SET document=? WHERE revision=?',
                             (json.dumps(self.project(upgraded),ensure_ascii=False),historical['revision']))
                 self._record(connection,current,'migration' if version == 0 else 'initial')
-                connection.execute('PRAGMA user_version=2')
+                connection.execute('PRAGMA user_version=3')
                 connection.commit()
             except BaseException:
                 connection.rollback()
@@ -225,11 +249,14 @@ class PublicationRepository:
         import uuid
         job_id = uuid.uuid4().hex
         with self._state_store.transaction() as connection:
-            connection.execute('INSERT INTO publication_jobs(id,stage,snapshot,created_at) VALUES(?,?,?,?)',
-                (job_id,'queued',json.dumps(snapshot,ensure_ascii=False),time.time()))
+            context={'request_id':obs.current().get('request_id')}
+            connection.execute('INSERT INTO publication_jobs(id,stage,snapshot,created_at,context) VALUES(?,?,?,?,?)',
+                (job_id,'queued',json.dumps(snapshot,ensure_ascii=False),time.time(),json.dumps(context)))
+            obs.bind(job_id=job_id,revision=state['revision'])
+            obs.event('publication_queued',phase='queued')
             state['publication'] = {**(state.get('publication') or {}),'job_id':job_id,
                 'status':'running','phase':'queued','completed':0,'total':total,
-                'error':None,'target_revision':state['revision']}
+                'error':None,'error_id':None,'target_revision':state['revision']}
             self._state_store.write(state)
             return dict(state['publication'])
 
@@ -244,31 +271,37 @@ class PublicationRepository:
             owner = uuid.uuid4().hex
             connection.execute('UPDATE publication_jobs SET owner=?,lease_until=? WHERE id=?',
                                (owner,now+self.LEASE_SECONDS,row['id']))
+            context={};snapshot={}
             try:
+                context = json.loads(row['context']) if row['context'] is not None else {}
                 snapshot = json.loads(row['snapshot'])
                 plan = json.loads(row['plan']) if row['plan'] is not None else None
                 receipt = json.loads(row['result']) if row['result'] is not None else None
-                if not isinstance(snapshot,dict) or any(value is not None and not isinstance(value,dict) for value in (plan,receipt)):
+                if not isinstance(context,dict) or not isinstance(snapshot,dict) or type(snapshot.get('revision')) is not int or snapshot['revision']<0 or (context.get('request_id') is not None and not isinstance(context['request_id'],str)) or any(value is not None and not isinstance(value,dict) for value in (plan,receipt)):
                     raise ValueError('Job records must be JSON objects')
-            except (ValueError,TypeError):
+            except (ValueError,TypeError) as exc:
+                detail=obs.diagnostic(exc,'claim')
+                detail.update(job_id=row['id'],revision=snapshot.get('revision') if isinstance(snapshot,dict) and type(snapshot.get('revision')) is int else None,
+                    request_id=context.get('request_id') if isinstance(context,dict) and isinstance(context.get('request_id'),str) else None)
+                obs.event('publication_corrupt',level=40,**detail)
                 error = 'Повреждено сохранённое задание публикации; внешняя запись не выполнялась.'
-                connection.execute("UPDATE publication_jobs SET stage='error',error=?,lease_until=0 WHERE id=?",(error,row['id']))
+                connection.execute("UPDATE publication_jobs SET stage='error',error=?,diagnostic=?,lease_until=0 WHERE id=?",(error,json.dumps(detail),row['id']))
                 state = self._state_store.read()
                 if (state.get('publication') or {}).get('job_id') == row['id']:
-                    state['publication'].update(status='error',phase='error',error=error)
+                    state['publication'].update(status='error',phase='error',error=error,error_id=detail['error_id'])
                     self._state_store.write(state)
                 return None
             return PublicationJob(id=row['id'],owner=owner,stage=row['stage'],
-                snapshot=snapshot,plan=plan,receipt=receipt)
+                snapshot=snapshot,plan=plan,receipt=receipt,context=context)
 
-    def _transition(self, job, stage, *, plan=None, receipt=None, error=None, board=None):
+    def _transition(self, job, stage, *, plan=None, receipt=None, error=None, board=None, diagnostic=None):
         from .publication_contracts import LostOwnership
         with self._state_store.transaction() as connection:
             changed = connection.execute('''UPDATE publication_jobs SET stage=?,plan=COALESCE(?,plan),
-                result=COALESCE(?,result),error=?,lease_until=?
+                result=COALESCE(?,result),error=?,diagnostic=COALESCE(?,diagnostic),lease_until=?
                 WHERE id=? AND owner=? AND lease_until>?''',
                 (stage,json.dumps(plan) if plan is not None else None,
-                 json.dumps(receipt) if receipt is not None else None,error,
+                 json.dumps(receipt) if receipt is not None else None,error,json.dumps(diagnostic) if diagnostic else None,
                  0 if stage in ('done','error') else time.time()+self.LEASE_SECONDS,
                  job.id,job.owner,time.time())).rowcount
             if not changed:
@@ -280,6 +313,7 @@ class PublicationRepository:
             pub.update(phase=stage,error=error)
             if stage == 'error':
                 pub['status'] = 'error'
+                pub['error_id'] = diagnostic['error_id'] if diagnostic else None
             if board is not None:
                 pub.update(status='done',board_id=board.board_id,board_url=board.url,
                     image_ids=list(board.image_ids),completed=len(board.image_ids),
@@ -287,6 +321,7 @@ class PublicationRepository:
                     published_at=datetime.now(timezone.utc).isoformat())
             state['publication'] = pub
             self._state_store.write(state)
+            obs.event('publication_transition',phase=stage)
 
     def prepared(self, job, plan):
         self._transition(job,'prepared',plan=plan)
@@ -300,5 +335,26 @@ class PublicationRepository:
     def complete(self, job, board):
         self._transition(job,'done',board=board)
 
-    def fail(self, job, error):
-        self._transition(job,'error',error=error)
+    def fail(self, job, error, *, diagnostic=None):
+        self._transition(job,'error',error=error,diagnostic=diagnostic)
+
+    def release(self,job):
+        # Fence an unfinished owner; preserve its phase/plan/receipt for recovery.
+        with self._state_store.transaction() as connection:
+            connection.execute("UPDATE publication_jobs SET owner=NULL,lease_until=0 WHERE id=? AND owner=? AND stage NOT IN ('done','error')",(job.id,job.owner))
+
+    def status(self):
+        with closing(self._state_store.connect()) as connection:
+            row=connection.execute("SELECT json_extract(value,'$.publication') FROM state WHERE id=1").fetchone()
+            if row is None:raise RuntimeError('Missing state')
+            return json.loads(row[0]) if row[0] is not None else None
+
+    def diagnostic(self,job_id):
+        with closing(self._state_store.connect()) as connection:
+            row=connection.execute("SELECT id,stage,context,diagnostic,CASE WHEN json_valid(snapshot) THEN CASE WHEN json_type(snapshot,'$.revision')='integer' THEN json_extract(snapshot,'$.revision') ELSE NULL END ELSE NULL END AS revision FROM publication_jobs WHERE id=?",(job_id,)).fetchone()
+            if row is None:raise LookupError('Задание публикации не найдено')
+            try:context=json.loads(row['context']) if row['context'] else {}
+            except (ValueError,TypeError):context={}
+            if not isinstance(context,dict):context={}
+            return {'job_id':row['id'],'stage':row['stage'],'revision':row['revision'],
+                'request_id':context.get('request_id') if isinstance(context.get('request_id'),str) else None,'diagnostic':json.loads(row['diagnostic']) if row['diagnostic'] else None}

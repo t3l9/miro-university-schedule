@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from .config import STORAGE_FILE, BACKUP_DIR
 from .repository import repository
 from . import weekly_state
+from . import observability as obs
 
 def _read_legacy(path):
     if not path.exists():
@@ -27,8 +28,14 @@ def operation():
     return repo().operation()
 
 
+def _context(state):
+    obs.bind(weekly_revision=state['revision'])
+    pending=state.get('pending_operation')
+    if pending:obs.bind(operation_id=pending['id'])
+
+
 def load():
-    return repo().read()
+    state=repo().read();_context(state);return state
 
 
 def _write_backup(path, state):
@@ -39,6 +46,7 @@ def _write_backup(path, state):
 
 
 def save(state):
+    _context(state)
     # Each phase is durable before network I/O; the operation gate remains held.
     with operation():
         repo().write(state)
@@ -49,9 +57,11 @@ def get_lesson(lesson_id):
 
 
 def commit(state, reason):
+    _context(state)
     with operation():
         state['revision'] += 1
         repo().write(state,academic=True,reason=reason)
+        _context(state)
 
 
 def initialize():
@@ -63,3 +73,8 @@ def backup(state, board, *, board_id):
     path = BACKUP_DIR / f'board-{board_id}-{stamp}.json'
     _write_backup(path,{'schedule':state,'board':board})
     return {'board_id':board_id,'file':str(path),'created_at':stamp}
+
+
+def check_ready():
+    from .repository import check_ready as probe
+    return probe(STORAGE_FILE,weekly_state.validate)

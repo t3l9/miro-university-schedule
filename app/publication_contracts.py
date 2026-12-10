@@ -3,7 +3,7 @@
 Only the board adapter interprets their fields. The job store persists them
 unchanged so an existing attempt can resume across application restarts.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -31,6 +31,7 @@ class PublicationJob:
     snapshot: dict
     plan: dict | None
     receipt: dict | None
+    context: dict = field(default_factory=dict)
 
 
 class LostOwnership(Exception):
@@ -49,4 +50,5 @@ class PublicationJobs(Protocol):
     def submitting(self, job: PublicationJob) -> None: ...
     def received(self, job: PublicationJob, receipt: dict) -> None: ...
     def complete(self, job: PublicationJob, board: PublishedBoard) -> None: ...
-    def fail(self, job: PublicationJob, error: str) -> None: ...
+    def fail(self, job: PublicationJob, error: str, *, diagnostic: dict | None = None) -> None: ...
+    def release(self, job: PublicationJob) -> None: ...

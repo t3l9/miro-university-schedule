@@ -29,6 +29,9 @@ CNVS_AUTHOR = "ai:university-schedule"
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
 APP_PORT = int(os.getenv("APP_PORT", "5001"))
 APP_RELOAD = os.getenv("APP_RELOAD", "0") == "1"
+PUBLICATION_SHUTDOWN_SECONDS = int(os.getenv('PUBLICATION_SHUTDOWN_SECONDS','10'))
+if not 1 <= PUBLICATION_SHUTDOWN_SECONDS <= 120:
+    raise ValueError('PUBLICATION_SHUTDOWN_SECONDS must be between 1 and 120')
 # Старые ID объектов Miro нельзя использовать в cnvs.app.
 STORAGE_FILE = Path(os.getenv("STORAGE_FILE", str(BASE_DIR / "cnvs-storage.json")))
 BACKUP_DIR = Path(os.getenv("BACKUP_DIR", str(BASE_DIR / "backups")))

@@ -85,6 +85,7 @@ async function api(url, method='GET', body, options={}) {
   if (!res.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map(d => d.msg).join('; ') : data.detail;
     const error = new Error(data.error || detail || 'Не удалось выполнить действие.');
+    if(res.status>=500 && data.request_id) error.message+=' · Код запроса: '+data.request_id;
     error.issues = Array.isArray(data.detail) ? data.detail.map(d => ({name:d.loc?.filter(v=>v!=='body').join('.'), message:d.msg})) : []; error.conflicts = data.conflicts || []; error.status = res.status; throw error;
   }
   if (method !== 'GET' && Number.isInteger(data.revision)) ui.load.minimumRevision = Math.max(ui.load.minimumRevision,data.revision);
@@ -201,7 +202,7 @@ function updatePublication() {
   const pub = state.publication;
   const working = pub?.status === 'running';
   $('#publication-error').hidden = pub?.status !== 'error';
-  $('#publication-error').textContent = pub?.status === 'error' ? 'Публикация не завершена: '+pub.error+' Повторите публикацию после устранения ошибки.' : '';
+  $('#publication-error').textContent = pub?.status === 'error' ? 'Публикация не завершена: '+pub.error+(pub.error_id?' · Код ошибки: '+pub.error_id:'')+' Повторите публикацию после устранения ошибки.' : '';
   $('#publish-button').disabled = !!working || ui.publication.starting || state.revision < ui.load.minimumRevision;
   $('#publish-button').textContent = working ? 'Публикуем…' : 'Опубликовать на доску';
   const phaseLabel = {queued:'Публикация в очереди…',prepared:'Все листы подготовлены…',submitting:'Создаём новую доску целиком…',verifying:'Проверяем опубликованные листы…'};
@@ -212,6 +213,16 @@ function updatePublication() {
   $('#save-state').textContent = state.revision < ui.load.minimumRevision ? 'Изменения сохранены; обновляем таблицу…' : working ? (phaseLabel[pub.phase] || 'Готовим листы расписания…') : current ? 'Опубликована текущая ревизия' : 'Черновик сохранён' + (pub?.board_url ? ' · есть неопубликованные изменения' : '');
   $('#board-link').textContent = working || pub?.status === 'error' ? 'Последняя успешная публикация' : 'Открыть доску';
   $('#board-link').hidden = !pub?.board_url; if (pub?.board_url) $('#board-link').href = pub.board_url;
+}
+function indexScheduleCells(lessons) {
+  const cells=new Map();
+  for(const lesson of lessons) for(let slot=lesson.slot;slot<lesson.slot+lesson.duration;slot++) for(const group of lesson.groups) {
+    const key=JSON.stringify([lesson.day,slot,group]);
+    if(!cells.has(key)) cells.set(key,[]);
+    cells.get(key).push(lesson);
+  }
+  for(const cell of cells.values()) cell.sort((a,b)=>a.weeks[0]-b.weeks[0]||a.subgroup.localeCompare(b.subgroup));
+  return cells;
 }
 function render() {
   const settings = state.settings;
@@ -226,6 +237,7 @@ function render() {
   const groups = settings.groups.filter(g => (!$('#course-filter').value || g.course === $('#course-filter').value) && (!$('#group-filter').value || g.id === $('#group-filter').value));
   const week = Number($('#week-filter').value), search = $('#search-filter').value.trim().toLowerCase();
   const lessons = state.lessons.filter(l => (!week || l.weeks.includes(week)) && (!search || [l.subject,l.teacher,l.room,l.notes].join(' ').toLowerCase().includes(search)));
+  const cells=indexScheduleCells(lessons);
   const days = day ? [day] : state.days;
   let courses = '', i = 0;
   while (i < groups.length) { let j=i+1; while (j<groups.length && groups[j].course===groups[i].course) j++; courses += `<th colspan="${j-i}">${esc(groups[i].course)}</th>`; i=j; }
@@ -236,7 +248,7 @@ function render() {
       if (slot===1) html += `<th class="day" rowspan="${settings.slots_count}" scope="rowgroup"><span class="day-short">${shortDays[state.days.indexOf(d)]}</span><span class="day-full">${esc(d)}</span></th>`;
       html += `<th class="time" scope="row"><strong>${slot}</strong>${settings.slot_times[slot-1]?'<small>'+esc(settings.slot_times[slot-1]).replace('-', '<br>')+'</small>':''}</th>`;
       for (const g of groups) {
-        const cell = lessons.filter(l => l.day===d && l.groups.includes(g.id) && l.slot<=slot && slot<l.slot+l.duration).sort((a,b)=>a.weeks[0]-b.weeks[0] || a.subgroup.localeCompare(b.subgroup));
+        const cell = cells.get(JSON.stringify([d,slot,g.id])) || [];
         html += `<td class="cell" data-drop-day="${esc(d)}" data-drop-slot="${slot}" data-drop-group="${esc(g.id)}">` + cell.map(l => {
           const detail = [l.room,l.teacher, l.format==='дистанционно'?'Дистанционно':''].filter(Boolean).join(' · ');
           const rule = [l.lesson_type, weekLabel(l.weeks), l.subgroup?`${l.subgroup} пг`:'', l.duration>1?`${l.slot}–${l.slot+l.duration-1} пары`:''].filter(Boolean).join(' · ');

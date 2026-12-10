@@ -35,6 +35,8 @@ jobs:
           python -m pip check
           python -m unittest discover -s tests -v
           node --check app/static/planner.js
+          python scripts/benchmark_views.py --repeats 3
+          node scripts/benchmark_cells.cjs
       - name: Install pinned browser tooling
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r requirements-browser.txt

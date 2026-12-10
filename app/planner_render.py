@@ -1,6 +1,7 @@
 """Векторное представление семестровой таблицы для печати и cnvs.app."""
 from html import escape
 from .config import DAYS
+from .schedule_view import index_cells
 from .svg_text import wrap, measure, xml_text, require_xml_text, line_metrics
 
 COLORS = {'vm': '#fff3a6', 'vega': '#e5f6b6', 'other': '#d8f1fc'}
@@ -38,8 +39,9 @@ def sheet(state, day=None, week=0, group=None, course=None, search=''):
         raise ValueError('Неделя вне семестра')
     search = require_xml_text(search).strip()
     days = [day] if day else DAYS
-    lessons = [lesson for lesson in state['lessons'].values() if (not week or week in lesson['weeks'])
+    lessons = [lesson for lesson in state['lessons'].values() if (not day or lesson['day']==day) and any(g['id'] in lesson['groups'] for g in groups) and (not week or week in lesson['weeks'])
                and (not search or search.lower() in ' '.join(lesson[key] for key in ('subject','teacher','room','notes')).lower())]
+    indexed=index_cells(lessons)
     width = LEFT + len(groups)*CW + 24
     inner = CW-24
 
@@ -88,10 +90,7 @@ def sheet(state, day=None, week=0, group=None, course=None, search=''):
     rows, cursor = [], top
     for d in days:
         for slot in range(1,settings['slots_count']+1):
-            cells = [[lesson for lesson in lessons if lesson['day']==d and g['id'] in lesson['groups']
-                      and lesson['slot']<=slot<lesson['slot']+lesson['duration']] for g in groups]
-            for cell in cells:
-                cell.sort(key=lambda lesson:(min(lesson['weeks']),lesson['subgroup']))
+            cells = [indexed.get((d,slot,g['id']),[]) for g in groups]
             height = max(RH,max((sum(layouts[lesson['id']][1] for lesson in cell) for cell in cells),default=0))
             rows.append((d,slot,cursor,height,cells))
             cursor += height

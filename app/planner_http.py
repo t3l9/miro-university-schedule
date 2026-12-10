@@ -1,5 +1,4 @@
 """Semester HTTP policy: revision preconditions, error envelope, bounded import."""
-import logging
 import re
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -7,10 +6,9 @@ from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from . import planner
+from . import observability as obs
 from .planner_contracts import ApiError
 from .svg_text import xml_text
-
-log=logging.getLogger(__name__)
 
 
 class InvalidRevision(ValueError):
@@ -24,9 +22,9 @@ def revision(value):
     return int(value.strip('"'))
 
 
-def error_response(status,message,code,*,issues=(),conflicts=()):
+def error_response(status,message,code,*,issues=(),conflicts=(),error_id=None):
     detail=[{'loc':list(issue['loc']),'msg':xml_text(issue['msg']),'type':issue['type']} for issue in issues]
-    payload=ApiError(error=xml_text(message),code=code,detail=detail,conflicts=list(conflicts))
+    payload=ApiError(error=xml_text(message),code=code,detail=detail,conflicts=list(conflicts),request_id=obs.current().get('request_id'),error_id=error_id)
     return JSONResponse(status_code=status,content=payload.model_dump(mode='json'))
 
 
@@ -49,7 +47,8 @@ class PlannerRoute(APIRoute):
                 return error_response(404,str(exc),'not_found')
             except ValueError as exc:
                 return error_response(400,str(exc),'invalid_operation')
-            except Exception:
-                log.exception('Semester API failed: %s %s',request.method,request.url.path)
-                return error_response(500,'Внутренняя ошибка сервиса.','internal_error')
+            except Exception as exc:
+                detail=obs.diagnostic(exc,'request')
+                obs.event('request_failed',level=40,**detail)
+                return error_response(500,'Внутренняя ошибка сервиса.','internal_error',error_id=detail['error_id'])
         return handler

@@ -24,7 +24,7 @@ class MemoryJobs:
     def complete(self, job, board):
         self.events.append(('complete',))
         self.board = board
-    def fail(self, job, error):
+    def fail(self, job, error, *, diagnostic=None):
         self.events.append(('failed',))
         self.error = error
 

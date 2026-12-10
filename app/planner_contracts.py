@@ -26,6 +26,8 @@ class ValidationIssue(Contract):
 
 class ApiError(Contract):
     error: str
+    request_id: str|None=None
+    error_id: str|None=None
     code: Literal['validation_error','invalid_operation','invalid_revision','conflict','not_found','payload_too_large','internal_error']
     detail: list[ValidationIssue]=Field(default_factory=list)
     conflicts: list[Conflict]=Field(default_factory=list)
@@ -101,3 +103,34 @@ class AcademicSnapshot(Contract):
 class CatalogResult(Contract):
     revision: int
     resources: ResourceCatalog
+
+
+class DiagnosticFrame(Contract):
+    file: str
+    function: str
+    line: int
+
+
+class DiagnosticCause(Contract):
+    error_type: str
+    frames: list[DiagnosticFrame]
+
+
+class FailureDiagnostic(Contract):
+    request_id: str|None
+    job_id: str|None
+    revision: int|None
+    error_id: str
+    occurred_at: str
+    phase: str
+    error_type: str
+    frames: list[DiagnosticFrame]
+    causes: list[DiagnosticCause]
+
+
+class PublicationDiagnostic(Contract):
+    job_id: str
+    stage: str
+    revision: int|None
+    request_id: str|None
+    diagnostic: FailureDiagnostic|None

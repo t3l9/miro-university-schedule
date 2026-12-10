@@ -95,12 +95,13 @@ JSON рядом с уже созданной БД не является акту
 sudo systemctl daemon-reload
 sudo systemctl enable --now university-schedule
 curl --fail http://127.0.0.1:5001/api/health
+curl --fail http://127.0.0.1:5001/api/ready
 curl --fail http://127.0.0.1:5001/api/planner
 sudo journalctl -u university-schedule -n 100 --no-pager
 ```
 
 Первый GET здоровья не проверяет cnvs.app; GET расписания проверяет доступность
-локальной БД и HTTP-контракта. Unit использует штатный lifespan FastAPI, отдельный
+локальной БД и HTTP-контракта. `/api/ready` отдельно проверяет обе БД и исполнителя; подробности в [performance-observability.md](performance-observability.md). Unit использует штатный lifespan FastAPI, отдельный
 пользователь, локальные данные, закрытый каталог `/tmp`, read-only код и мягкое
 завершение процесса. На macOS поддерживается foreground-запуск той же команды;
 автозапуск через launchd в поставку пока не входит.
@@ -127,7 +128,7 @@ sudo journalctl -u university-schedule -n 100 --no-pager
    останавливают; каталог без manifest не считается готовой копией. Не копируйте
    только `.sqlite3` из работающего сервиса без WAL. Старый релиз сохраните.
 4. Пока сервис остановлен, переключите `current` на новый каталог. Запустите сервис;
-   миграции SQLite выполнятся транзакционно. Проверьте GET `/api/health`, `/api/planner`,
+   миграции SQLite выполнятся транзакционно. Проверьте GET `/api/health`, `/api/ready`, `/api/planner`,
    `/api/planner/history`, `/api/board/operation`, прежние ревизию, занятия и ссылку
    последней публикации. Не запускайте публикацию как тест обновления: она создаёт
    внешнюю доску.
@@ -201,3 +202,9 @@ reload отключён при APP_RELOAD=1, GET health/planner/OpenAPI и шт�
 
 Linux CI и запуск systemd на этом Mac не выполнялись. Unit подготовлен для
 администраторской установки; удалённый CI запустится после отправки репозитория.
+
+Остановка публикации: grace задаёт `PUBLICATION_SHUTDOWN_SECONDS` (default=10).
+После grace отзывается владение незавершённым заданием; сетевой POST не повторяется
+автоматически. При увеличении grace обеспечьте запас TimeoutStopSec сверх grace +
+30 секунд на SQLite lock. Неизменяемые static-URL меняются при старте нового релиза;
+обновите открытые вкладки после выкладки. Журналы запросов и заданий — JSON с request_id.

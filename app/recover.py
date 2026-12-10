@@ -17,7 +17,7 @@ def recover(database, revision, output):
         if connection.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
             raise ValueError('SQLite повреждена физически; используйте полную резервную копию БД.')
         version = connection.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (1,2):
+        if version not in (1,2,3):
             raise ValueError('Неподдерживаемая версия SQLite или история ещё не создана.')
         row = connection.execute('SELECT document FROM academic_history WHERE revision=?',(revision,)).fetchone()
         if row is None:

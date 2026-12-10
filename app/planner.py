@@ -12,6 +12,7 @@ from typing import Literal
 
 from .config import BASE_DIR, DAYS
 from .repository import repository
+from . import observability as obs
 from .svg_text import ExportTextModel
 from . import resources as resource_identity
 
@@ -156,7 +157,9 @@ def transaction():
 
 
 def load():
-    return repo().read()
+    state=repo().read()
+    obs.bind(revision=state['revision'])
+    return state
 
 
 def save(state, *, academic=False, reason='change'):
@@ -199,6 +202,7 @@ def _commit(state, reason='change'):
     state['revision'] += 1
     state['updated_at'] = datetime.now(timezone.utc).isoformat()
     save(state, academic=True, reason=reason)
+    obs.bind(revision=state['revision'])
     return deepcopy(state)
 
 
@@ -270,11 +274,13 @@ def put_lesson(draft, lesson_id=None, expected=None):
             raise ConflictError('Нельзя сохранить занятие: найдено пересечение.', conflicts)
         lesson['id'] = lesson_id or uuid.uuid4().hex
         state['lessons'][lesson['id']] = lesson
+        obs.bind(operation_id=lesson['id'])
         _commit(state, 'edit' if lesson_id else 'create')
         return {'lesson':lesson,'revision':state['revision'],'resource_checks':resource_identity.checks(lesson,state['settings']['resources'])}
 
 
 def delete_lesson(lesson_id, expected=None):
+    obs.bind(operation_id=lesson_id)
     with transaction():
         state = load()
         _check_revision(state, expected)
@@ -341,6 +347,7 @@ class PublicationState(BaseModel):
     published_revision: int | None = Field(default=None,ge=0)
     published_at: str | None = None
     error: str | None = None
+    error_id: str | None = None
 
 
 class PlannerState(BaseModel):
@@ -449,7 +456,11 @@ def request_publication(expected=None):
 
 
 def publication_status():
-    return load().get('publication')
+    state=publication_jobs().status()
+    if state is not None:
+        PublicationState.model_validate(state)
+        obs.bind(revision=state.get('target_revision'),job_id=state.get('job_id'))
+    return state
 
 
 def initialize():
@@ -471,3 +482,11 @@ def update_resources(catalog,expected=None):
 
 def import_json(raw,expected=None):
     return import_document(ImportDocument.model_validate_json(raw),expected=expected)
+
+
+def publication_diagnostic(job_id):return publication_jobs().diagnostic(job_id)
+
+
+def check_ready():
+    from .repository import check_ready as probe
+    return probe(FILE,validate_state)

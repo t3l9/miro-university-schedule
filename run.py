@@ -26,6 +26,7 @@ def main(argv=None):
         port=APP_PORT,
         reload=False if args.production else APP_RELOAD,
         workers=1,
+        access_log=False,  # Structured request_finished logs replace query-bearing access logs.
     )
 
 
