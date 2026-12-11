@@ -33,6 +33,8 @@ def check_contract(base):
                 assert imported.status_code == 200, imported.text
                 before = imported.json()['lessons'][0]
                 page.goto(base, wait_until='load')
+                page.wait_for_function('typeof state!=="undefined" && state && state.lessons.length===1')
+                page.locator('#table-zoom').select_option('100')
                 page.locator('.lesson-card').first.click()
                 expect(page.locator('[name=subgroup]')).to_have_value(subgroup)
                 for name, values in initial['choices'].items():
@@ -47,7 +49,8 @@ def check_contract(base):
                 **requests.get(base + '/api/planner', timeout=10).json(),
                 'choices':{**initial['choices'], 'subgroup':['','1','2']},
             }))
-            page.reload(wait_until='load')
+            page.reload(wait_until='networkidle')
+            page.locator('#table-zoom').select_option('100')
             page.locator('.lesson-card').first.click()
             expect(page.locator('[name=subgroup]')).to_have_value('8*')
             page.locator('[name=room]').fill('В-601')

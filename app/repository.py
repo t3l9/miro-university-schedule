@@ -18,15 +18,21 @@ def check_ready(source,validator):
     # Never create a missing DB, migrate, commit or inspect external services.
     with closing(sqlite3.connect('file:'+quote(str(database))+'?mode=rw',uri=True,
                                timeout=.25,isolation_level=None)) as connection:
-        if connection.execute('PRAGMA user_version').fetchone()[0]!=3:
+        if connection.execute('PRAGMA user_version').fetchone()[0]!=4:
             raise RuntimeError('Unexpected database schema')
         connection.execute('BEGIN IMMEDIATE')
         try:
             row=connection.execute('SELECT value FROM state WHERE id=1').fetchone()
             if row is None:raise RuntimeError('Missing state')
-            validator(json.loads(row[0]))
+            state=json.loads(row[0])
+            validator(state)
             connection.execute('SELECT context,diagnostic FROM publication_jobs LIMIT 0')
             connection.execute('SELECT revision FROM academic_history LIMIT 0')
+            connection.execute('SELECT id,academic_year,term,state_json FROM schedule_periods LIMIT 0')
+            connection.execute('SELECT id,period_id,name,snapshot FROM schedule_versions LIMIT 0')
+            if 'settings' in state and not connection.execute('''SELECT 1 FROM schedule_workspace w
+                JOIN schedule_periods p ON p.id=w.active_period_id WHERE w.id=1''').fetchone():
+                raise RuntimeError('Active academic period is missing')
         finally:connection.rollback()
 
 
@@ -51,7 +57,7 @@ class StateRepository:
                         time.sleep(.05)
                 connection.execute('BEGIN IMMEDIATE')
                 version = connection.execute('PRAGMA user_version').fetchone()[0]
-                if version not in (0,1,2,3):
+                if version not in (0,1,2,3,4):
                     raise RuntimeError('Неизвестная версия схемы SQLite; обновите сервис.')
                 tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if version >= 1 and not {'state','publication_jobs','academic_history'} <= tables:
@@ -67,7 +73,7 @@ class StateRepository:
                 columns={row[1] for row in connection.execute('PRAGMA table_info(publication_jobs)')}
                 for name in ('context','diagnostic'):
                     if name not in columns:
-                        if version==3:raise RuntimeError('Схема заданий повреждена')
+                        if version>=3:raise RuntimeError('Схема заданий повреждена')
                         connection.execute(f'ALTER TABLE publication_jobs ADD COLUMN {name} TEXT')
                 row = connection.execute('SELECT value,previous FROM state WHERE id=1').fetchone()
                 if row is None and 'state' in tables:
@@ -96,7 +102,30 @@ class StateRepository:
                         connection.execute('UPDATE academic_history SET document=? WHERE revision=?',
                             (json.dumps(self.project(upgraded),ensure_ascii=False),historical['revision']))
                 self._record(connection,current,'migration' if version == 0 else 'initial')
-                connection.execute('PRAGMA user_version=3')
+                if version>=4 and not {'schedule_periods','schedule_workspace','schedule_versions'} <= tables:
+                    raise RuntimeError('Схема учебных периодов повреждена; данные не сброшены.')
+                connection.execute('''CREATE TABLE IF NOT EXISTS schedule_periods (
+                    id TEXT PRIMARY KEY, academic_year TEXT NOT NULL, term TEXT NOT NULL CHECK(term IN ('autumn','spring')),
+                    state_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(academic_year,term))''')
+                connection.execute('''CREATE TABLE IF NOT EXISTS schedule_workspace (
+                    id INTEGER PRIMARY KEY CHECK(id=1), active_period_id TEXT NOT NULL)''')
+                connection.execute('''CREATE TABLE IF NOT EXISTS schedule_versions (
+                    id TEXT PRIMARY KEY, period_id TEXT NOT NULL, name TEXT NOT NULL,
+                    snapshot TEXT NOT NULL, created_at TEXT NOT NULL, revision INTEGER NOT NULL,
+                    UNIQUE(period_id,name))''')
+                if 'settings' in current and not connection.execute('SELECT 1 FROM schedule_workspace').fetchone():
+                    if version>=4:
+                        raise RuntimeError('Указатель активного периода отсутствует; данные не сброшены.')
+                    import uuid
+                    identifier=uuid.uuid4().hex
+                    term='spring' if 'вес' in current['settings']['title'].casefold() else 'autumn'
+                    connection.execute('INSERT INTO schedule_periods VALUES(?,?,?,?,?)',
+                        (identifier,current['settings']['academic_year'],term,json.dumps(current,ensure_ascii=False),datetime.now(timezone.utc).isoformat()))
+                    connection.execute('INSERT INTO schedule_workspace VALUES(1,?)',(identifier,))
+                if 'settings' in current and not connection.execute('''SELECT 1 FROM schedule_workspace w
+                    JOIN schedule_periods p ON p.id=w.active_period_id WHERE w.id=1''').fetchone():
+                    raise RuntimeError('Активный учебный период повреждён; данные не сброшены.')
+                connection.execute('PRAGMA user_version=4')
                 connection.commit()
             except BaseException:
                 connection.rollback()
@@ -186,6 +215,21 @@ class StateRepository:
                 if self.project(state) != self.project(current):
                     raise ValueError('Учебные данные нельзя изменять технической записью')
                 connection.execute('UPDATE state SET value=? WHERE id=1',(encoded,))
+            if 'settings' in state:
+                self._sync_period(connection,state,encoded)
+
+    def _sync_period(self,connection,state,encoded):
+        active=connection.execute('SELECT active_period_id FROM schedule_workspace WHERE id=1').fetchone()
+        if active is None:
+            raise RuntimeError('Активный учебный период отсутствует')
+        collision=connection.execute('''SELECT id FROM schedule_periods WHERE academic_year=? AND
+            term=(SELECT term FROM schedule_periods WHERE id=?) AND id<>?''',
+            (state['settings']['academic_year'],active[0],active[0])).fetchone()
+        if collision:
+            raise ValueError('Этот учебный период уже существует. Переключитесь на него в выборе периода.')
+        changed=connection.execute('UPDATE schedule_periods SET academic_year=?,state_json=? WHERE id=?',
+            (state['settings']['academic_year'],encoded,active[0])).rowcount
+        if changed!=1:raise RuntimeError('Активный учебный период не найден')
 
     def history(self):
         with closing(self.connect()) as connection:
@@ -316,7 +360,8 @@ class PublicationRepository:
                 pub['error_id'] = diagnostic['error_id'] if diagnostic else None
             if board is not None:
                 pub.update(status='done',board_id=board.board_id,board_url=board.url,
-                    image_ids=list(board.image_ids),completed=len(board.image_ids),
+                    image_ids=list(board.image_ids),completed=len(board.image_ids),total=len(board.image_ids),
+                    published_layout=job.snapshot.get('layout_version'),
                     published_revision=job.snapshot['revision'],
                     published_at=datetime.now(timezone.utc).isoformat())
             state['publication'] = pub

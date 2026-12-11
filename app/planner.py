@@ -13,6 +13,7 @@ from typing import Literal
 from .config import BASE_DIR, DAYS
 from .repository import repository
 from . import observability as obs
+from . import planner_notation
 from .svg_text import ExportTextModel
 from . import resources as resource_identity
 
@@ -248,16 +249,18 @@ def conflicts_for(lesson, state, exclude_id=None):
 
 
 def view():
-    state = load()
-    choices = LessonDraft.model_json_schema()['properties']
-    return {**state, 'days': DAYS, 'lessons': list(state['lessons'].values()),
-            'choices': {name: choices[name]['enum'] for name in CHOICE_FIELDS},
-            'resource_checks':{key:resource_identity.checks(lesson,state['settings']['resources']) for key,lesson in state['lessons'].items()},
-            'limits': {'lessons': MAX_LESSONS, 'document_bytes': MAX_DOCUMENT_BYTES},
-            'stats': {'lessons': len(state['lessons']), 'groups': len(state['settings']['groups']),
-                      'teachers': len({('id',l['teacher_id']) if l.get('teacher_id') else ('text',l['teacher']) for l in state['lessons'].values() if l['teacher'] or l.get('teacher_id')}),
-                      'rooms': len({('id',l['room_id']) if l.get('room_id') else ('text',l['room']) for l in state['lessons'].values() if l['room']})}}
-
+    with transaction():
+        from .period_repository import PeriodRepository
+        state = load()
+        workspace = PeriodRepository(repo()).workspace()
+        choices = LessonDraft.model_json_schema()['properties']
+        return {**state, 'workspace':workspace, 'notation':planner_notation.notation(state['settings']['weeks_count']), 'days': DAYS, 'lessons': list(state['lessons'].values()),
+                'choices': {name: choices[name]['enum'] for name in CHOICE_FIELDS},
+                'resource_checks':{key:resource_identity.checks(lesson,state['settings']['resources']) for key,lesson in state['lessons'].items()},
+                'limits': {'lessons': MAX_LESSONS, 'document_bytes': MAX_DOCUMENT_BYTES},
+                'stats': {'lessons': len(state['lessons']), 'groups': len(state['settings']['groups']),
+                          'teachers': len({('id',l['teacher_id']) if l.get('teacher_id') else ('text',l['teacher']) for l in state['lessons'].values() if l['teacher'] or l.get('teacher_id')}),
+                          'rooms': len({('id',l['room_id']) if l.get('room_id') else ('text',l['room']) for l in state['lessons'].values() if l['room']})}}
 
 def put_lesson(draft, lesson_id=None, expected=None):
     with transaction():
@@ -346,6 +349,7 @@ class PublicationState(BaseModel):
     target_revision: int | None = Field(default=None,ge=0)
     published_revision: int | None = Field(default=None,ge=0)
     published_at: str | None = None
+    published_layout: str | None = None
     error: str | None = None
     error_id: str | None = None
 
@@ -451,8 +455,8 @@ def request_publication(expected=None):
         _check_revision(state,expected)
         if (state.get('publication') or {}).get('status') == 'running':
             raise ConflictError('Дождитесь завершения текущей публикации')
-        snapshot = {'schema_version':2,'revision':state['revision'],'settings':state['settings'],'lessons':state['lessons']}
-        return publication_jobs().enqueue(state,snapshot,total=len(DAYS))
+        snapshot = {'schema_version':2,'layout_version':planner_notation.VERSION,'revision':state['revision'],'settings':state['settings'],'lessons':state['lessons']}
+        return publication_jobs().enqueue(state,snapshot,total=1)
 
 
 def publication_status():

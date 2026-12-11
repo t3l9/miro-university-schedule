@@ -91,6 +91,8 @@ def bind(lesson, catalog, *, refresh_names=False):
     for kind in ('teacher','room'):
         identity=lesson.get(kind+'_id')
         value=lesson[kind]
+        if identity is None:
+            continue  # Free text is deliberately unbound; identity requires an explicit selection.
         if refresh_names and identity:
             value=''
         record,check=resolve(value,identity,catalog,kind)

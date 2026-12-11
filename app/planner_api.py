@@ -68,7 +68,7 @@ def settings(body:planner.Settings,response:Response,if_match:RequiredMatch):
 
 
 @router.get('/api/planner/export',tags=['Planner'],response_model=planner.ImportDocument,
-            description='Полная резервная копия schema_version=2; до 1000 занятий, канонический UTF-8 JSON не более 2 000 000 байт.')
+            description='Экспорт активного расписания schema_version=2; архив периодов и именованные версии сохраняются полной SQLite-копией; до 1000 занятий, канонический UTF-8 JSON не более 2 000 000 байт.')
 def export():
     return Response(planner.serialize_document(planner.export_document()),media_type='application/json',
                     headers={'Content-Disposition':'attachment; filename="semester-schedule.json"'})
@@ -140,3 +140,26 @@ def update_catalog(body:ResourceCatalog,response:Response,if_match:RequiredMatch
 
 @router.get('/api/planner/publications/{job_id}/diagnostic',tags=['Planner'],response_model=models.PublicationDiagnostic)
 def publication_diagnostic(job_id:str):return planner.publication_diagnostic(job_id)
+
+
+from . import planner_periods
+
+
+@router.post('/api/planner/periods',tags=['Periods'],status_code=201,response_model=models.PlannerView)
+def create_period(body:planner_periods.NewPeriod,response:Response,if_match:RequiredMatch):
+    data=planner_periods.create_period(body,revision(if_match));etag(response,data['revision']);return data
+
+
+@router.post('/api/planner/periods/{period_id}/activate',tags=['Periods'],response_model=models.PlannerView)
+def activate_period(period_id:str,response:Response,if_match:RequiredMatch):
+    data=planner_periods.activate_period(period_id,revision(if_match));etag(response,data['revision']);return data
+
+
+@router.post('/api/planner/versions',tags=['Periods'],status_code=201,response_model=models.PlannerView)
+def save_version(body:planner_periods.NewVersion,response:Response,if_match:RequiredMatch):
+    data=planner_periods.save_version(body,revision(if_match));etag(response,data['revision']);return data
+
+
+@router.post('/api/planner/versions/{version_id}/restore',tags=['Periods'],response_model=models.PlannerView)
+def restore_version(version_id:str,response:Response,if_match:RequiredMatch):
+    data=planner_periods.restore_version(version_id,revision(if_match));etag(response,data['revision']);return data

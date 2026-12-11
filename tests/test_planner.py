@@ -29,6 +29,8 @@ class PlannerTests(unittest.TestCase):
         payload = dict(subject='Математический анализ', day='Понедельник', slot=1,
                        groups=['g1'], weeks=list(range(1,17)), teacher='Иванов И.И.', room='А-311')
         payload.update(kw)
+        if payload['teacher']=='Иванов И.И.':payload.setdefault('teacher_id','ivanov')
+        if payload['room']=='А-311':payload.setdefault('room_id','a311')
         return payload
 
     def create(self, **kw):

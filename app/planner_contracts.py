@@ -52,7 +52,39 @@ class Choices(Contract):
     format: list[str]
 
 
+class Notation(Contract):
+    version: str
+    colors: dict[str,str]
+    types: dict[str,str]
+    subjects: dict[str,str]
+    legend: list[str]
+
+
+class PeriodItem(Contract):
+    id: str
+    academic_year: str
+    term: Literal['autumn','spring']
+    revision: int
+    lesson_count: int
+
+
+class SavedVersion(Contract):
+    id: str
+    name: str
+    revision: int
+    created_at: str
+    lesson_count: int
+
+
+class Workspace(Contract):
+    active_period_id: str
+    periods: list[PeriodItem]
+    versions: list[SavedVersion]
+
+
 class PlannerView(Contract):
+    workspace: Workspace
+    notation: Notation
     schema_version: Literal[2]
     revision: int
     settings: planner.Settings

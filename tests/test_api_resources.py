@@ -117,7 +117,7 @@ class ApiResourcesTests(unittest.TestCase):
 
     def test_aliases_bind_ids_and_detect_cross_group_conflicts(self):
         self.catalog()
-        first=self.create(teacher='  ИВАНОВ   И.И. ',room='311 / А')
+        first=self.create(teacher='  ИВАНОВ   И.И. ',room='311 / А',teacher_id='t1',room_id='r1')
         self.assertEqual(first['lesson']['teacher'],'Иванов')
         self.assertEqual(first['lesson']['room'],'А-311')
         self.assertEqual(first['lesson']['teacher_id'],'t1')
@@ -137,6 +137,18 @@ class ApiResourcesTests(unittest.TestCase):
         self.assertNotEqual(a['lesson']['teacher_id'],b['lesson']['teacher_id'])
         self.assertEqual(a['lesson']['teacher'],b['lesson']['teacher'])
 
+    def test_matching_free_text_does_not_require_catalog_binding(self):
+        self.catalog()
+        first=self.create(teacher='Иванов И.И.',room='А-311')
+        second=self.create(groups=['g2'],teacher='Иванов И.И.',room='А-311')
+        for result in (first,second):
+            self.assertIsNone(result['lesson']['teacher_id']);self.assertIsNone(result['lesson']['room_id'])
+            self.assertEqual(result['resource_checks']['teacher']['status'],'unverified')
+        exported=self.client.get('/api/planner/export').content
+        restored=self.client.post('/api/planner/import',content=exported,headers=self.headers())
+        self.assertEqual(restored.status_code,200,restored.text)
+        self.assertEqual(self.client.get('/api/planner/export').content,exported)
+
     def test_id_must_exist_and_match_label(self):
         self.catalog();before=planner.load()
         for changes in ({'teacher_id':'unknown'},{'room_id':'r1','room':'Другой корпус'}):
@@ -152,7 +164,7 @@ class ApiResourcesTests(unittest.TestCase):
         for group in ('g3','g4'):
             self.create(groups=[group],room_id='r1',format='дистанционно')
 
-    def test_catalog_removal_and_new_alias_conflicts_are_atomic(self):
+    def test_catalog_removal_is_atomic_and_new_alias_does_not_bind_free_text(self):
         self.catalog();self.create(teacher_id='t1');before=planner.load()
         response=self.client.put('/api/planner/resources',json={'teachers':[],'rooms':[]},headers=self.headers())
         self.assertEqual(response.status_code,400);self.assertEqual(planner.load(),before)
@@ -160,7 +172,10 @@ class ApiResourcesTests(unittest.TestCase):
         before=planner.load();catalog=deepcopy(before['settings']['resources'])
         catalog['teachers'][0]['aliases'].append('Другой алиас')
         response=self.client.put('/api/planner/resources',json=catalog,headers=self.headers())
-        self.assertEqual(response.status_code,400);self.assertEqual(planner.load(),before)
+        self.assertEqual(response.status_code,200,response.text)
+        free=next(lesson for lesson in response.json()['lessons'] if lesson['teacher']=='Другой алиас')
+        self.assertIsNone(free['teacher_id'])
+        self.assertEqual(response.json()['resource_checks'][free['id']]['teacher']['status'],'unverified')
 
     def test_catalog_rename_and_export_roundtrip_keep_identity(self):
         view=self.catalog();self.create(teacher_id='t1',room_id='r1')

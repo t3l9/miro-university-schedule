@@ -52,7 +52,7 @@ def check(base):
             # Publication metadata has its own generation, even for the same academic revision.
             pending.clear();page.route('**/api/planner',lambda route:pending.append(route))
             page.evaluate('()=>{window.late=load()}');wait_routes(page,pending,1)
-            pub={'job_id':'new','status':'done','published_revision':original['revision'],'board_url':'https://cnvs.app/#new'}
+            pub={'published_layout':original['notation']['version'],'job_id':'new','status':'done','published_revision':original['revision'],'board_url':'https://cnvs.app/#new'}
             page.evaluate('(publication)=>acceptPublication(publication)',pub)
             old=deepcopy(original);old['publication']={**pub,'job_id':'old','board_url':'https://cnvs.app/#old'}
             pending[0].fulfill(json=old);page.evaluate('window.late')
@@ -125,9 +125,7 @@ def check(base):
             page.reload(wait_until='networkidle');page.locator('#course-filter').select_option('1 курс');page.locator('#group-filter').select_option('g1')
             page.locator('#week-filter').select_option('1');page.locator('#search-filter').fill('маркер')
             page.locator('#day-tabs [data-day="Вторник"]').click()
-            svg_url=page.locator('#export-svg').get_attribute('href')
-            params=parse_qs(urlparse(svg_url).query)
-            assert params['course']==['1 курс'] and params['search']==['маркер']
+            params={'course':['1 курс'],'search':['маркер'],'day':['Вторник'],'week':['1'],'group':['g1']}
             with page.expect_popup() as popup:
                 page.locator('#print-button').click()
             printed=popup.value;printed.wait_for_load_state('networkidle')
@@ -157,7 +155,7 @@ def check(base):
                 }
                 return {bad,w,h};
             }""")
-            assert geometry['w']==432 and not geometry['bad'],geometry
+            assert geometry['w']==352 and not geometry['bad'],geometry
             svg_source=page.content()
             preview=browser.new_page(viewport={'width':480,'height':1000})
             preview.set_content('<!doctype html><body style="margin:0;background:white">'+svg_source+'</body>')

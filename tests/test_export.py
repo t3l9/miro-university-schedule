@@ -75,10 +75,12 @@ class ExportTests(unittest.TestCase):
         self.create(subject='Ш'*300,teacher='W'*200,room='А'*100,notes=('Примечание 😀 '*100)[:1000])
         root=ET.fromstring(self.client.get('/api/planner/sheet.svg?group=g1&day=Понедельник').text)
         width,height=float(root.attrib['width']),float(root.attrib['height'])
-        self.assertEqual(width,432)
+        self.assertEqual(width,352)
         for text in root.findall('.//s:text',NS):
             x,y=float(text.attrib['x']),float(text.attrib['y'])
             length=float(text.attrib.get('textLength',0))
+            self.assertGreaterEqual(x,0)
+            if text.attrib.get('text-anchor')=='middle':x-=length/2
             self.assertGreaterEqual(x,0)
             self.assertLessEqual(x+length,width)
             self.assertLessEqual(y,height)
@@ -86,7 +88,7 @@ class ExportTests(unittest.TestCase):
             if rect.attrib.get('width')=='100%':continue
             self.assertLessEqual(float(rect.attrib['x'])+float(rect.attrib['width']),width)
             self.assertLessEqual(float(rect.attrib['y'])+float(rect.attrib['height']),height)
-        self.assertIn('Другие кафедры',' '.join(root.itertext()))
+        self.assertIn('Ведут другие кафедры',' '.join(root.itertext()))
 
     def test_wrapping_uses_font_metrics_without_truncating_long_words(self):
         wide='Ш'*90

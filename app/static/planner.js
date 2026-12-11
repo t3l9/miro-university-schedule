@@ -4,13 +4,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const shortDays = ['Пн','Вт','Ср','Чт','Пт','Сб'];
 const plural = (n,one,few,many) => n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many;
 // The server snapshot never contains unsaved form values.
-let state, day = 'Понедельник', editing = null, toastTimer;
+let state, day = '', editing = null, toastTimer, activeView = 'schedule';
 const ui = {
   load:{requestId:0,acceptedId:0,active:0,minimumRevision:0,error:null},
   editors:{
     lesson:{draft:null,baseline:null,revision:null,dirty:false,saving:false,closing:false},
+    period:{draft:null,baseline:null,revision:null,dirty:false,saving:false,closing:false},
+    version:{draft:null,baseline:null,revision:null,dirty:false,saving:false,closing:false},
     settings:{draft:null,baseline:null,revision:null,dirty:false,saving:false,closing:false,timeValues:[]}
   },
+  workspaceBusy:false,
   publication:{epoch:0,pollingJob:null,starting:false}
 };
 const form = $('#lesson-form');
@@ -31,7 +34,7 @@ function settingsDraft() {
 }
 function trackEditor(kind) {
   const editor = ui.editors[kind];
-  editor.draft = kind === 'lesson' ? lessonDraft() : settingsDraft();
+  editor.draft = kind === 'lesson' ? lessonDraft() : kind==='settings'?settingsDraft():Object.fromEntries(new FormData($('#'+kind+'-form')));
   editor.dirty = JSON.stringify(editor.draft) !== editor.baseline;
 }
 function beginEditor(kind) {
@@ -57,7 +60,7 @@ function setEditorSaving(kind,value) {
     editor.disabled = null;
   }
   owner.dataset.state = value ? 'saving' : $('#'+kind+'-dialog').open ? 'editing' : 'idle';
-  $('#save-'+kind).textContent = value ? 'Сохраняем…' : kind === 'lesson' ? 'Сохранить занятие' : 'Сохранить настройки';
+  $('#save-'+kind).textContent = value ? 'Сохраняем…' : kind === 'lesson' ? 'Сохранить занятие' : (editor.saveLabel||({settings:'Сохранить настройки',period:'Создать период',version:'Сохранить версию'})[kind]);
 }
 async function closeEditorForm(kind) {
   const editor = ui.editors[kind];
@@ -66,13 +69,13 @@ async function closeEditorForm(kind) {
   try {
     trackEditor(kind);
     if (editor.dirty && !await confirmAction('Закрыть без сохранения?',
-       kind === 'lesson' ? 'Введённые изменения занятия будут потеряны.' : 'Введённые изменения настроек будут потеряны.','Закрыть')) return;
+       'Введённые изменения будут потеряны.','Закрыть')) return;
     finishEditor(kind);
   } finally { editor.closing = false; }
 }
 async function refreshAfterSave(message) {
   try { await load(); toast(message); }
-  catch (error) { toast(message+'. Не удалось обновить таблицу; нажмите «Обновить».'); }
+  catch (error) { toast(message+'. Не удалось обновить таблицу; обновите страницу.'); }
 }
 
 function toast(text) { clearTimeout(toastTimer); $('#toast').textContent = text; $('#toast').hidden = false; toastTimer = setTimeout(() => $('#toast').hidden = true, 5000); }
@@ -203,16 +206,18 @@ function updatePublication() {
   const working = pub?.status === 'running';
   $('#publication-error').hidden = pub?.status !== 'error';
   $('#publication-error').textContent = pub?.status === 'error' ? 'Публикация не завершена: '+pub.error+(pub.error_id?' · Код ошибки: '+pub.error_id:'')+' Повторите публикацию после устранения ошибки.' : '';
-  $('#publish-button').disabled = !!working || ui.publication.starting || state.revision < ui.load.minimumRevision;
+  $('#publish-button').disabled = !!working || ui.workspaceBusy || ui.publication.starting || state.revision < ui.load.minimumRevision;
   $('#publish-button').textContent = working ? 'Публикуем…' : 'Опубликовать на доску';
-  const phaseLabel = {queued:'Публикация в очереди…',prepared:'Все листы подготовлены…',submitting:'Создаём новую доску целиком…',verifying:'Проверяем опубликованные листы…'};
-  const current = !!pub?.board_url && pub.published_revision === state.revision && state.revision >= ui.load.minimumRevision;
+  const phaseLabel = {queued:'Публикация в очереди…',prepared:'Все листы подготовлены…',submitting:'Создаём доску с недельным листом…',verifying:'Проверяем опубликованные листы…'};
+  const academicCurrent=!!pub?.board_url&&pub.published_revision===state.revision&&state.revision>=ui.load.minimumRevision;
+  const current=academicCurrent&&pub.published_layout===state.notation.version;
   $('#save-state').title = 'Статус относится к последней подтверждённой публикации. Ручные изменения на cnvs.app не проверяются.';
   $('#save-state').dataset.saved = String(state.revision >= ui.load.minimumRevision);
   $('#save-state').dataset.current = String(current);
-  $('#save-state').textContent = state.revision < ui.load.minimumRevision ? 'Изменения сохранены; обновляем таблицу…' : working ? (phaseLabel[pub.phase] || 'Готовим листы расписания…') : current ? 'Опубликована текущая ревизия' : 'Черновик сохранён' + (pub?.board_url ? ' · есть неопубликованные изменения' : '');
+  $('#save-state').textContent = state.revision < ui.load.minimumRevision ? 'Изменения сохранены; обновляем таблицу…' : working ? (phaseLabel[pub.phase] || 'Готовим листы расписания…') : current ? 'Опубликована текущая ревизия' : academicCurrent&&!current?'Новое оформление ещё не опубликовано':'Черновик сохранён' + (pub?.board_url ? ' · есть неопубликованные изменения' : '');
   $('#board-link').textContent = working || pub?.status === 'error' ? 'Последняя успешная публикация' : 'Открыть доску';
   $('#board-link').hidden = !pub?.board_url; if (pub?.board_url) $('#board-link').href = pub.board_url;
+  updateWorkspaceControls();
 }
 function indexScheduleCells(lessons) {
   const cells=new Map();
@@ -224,53 +229,93 @@ function indexScheduleCells(lessons) {
   for(const cell of cells.values()) cell.sort((a,b)=>a.weeks[0]-b.weeks[0]||a.subgroup.localeCompare(b.subgroup));
   return cells;
 }
+function compactSubject(value) {
+  const key=value.trim().replace(/\s+/gu,' ').toLocaleLowerCase();
+  return state.notation.subjects[key]||value;
+}
+function compactWeeks(weeks) {
+  const total=state.settings.weeks_count===17?16:state.settings.weeks_count;
+  const all=Array.from({length:total},(_,i)=>i+1),eq=a=>JSON.stringify(a)===JSON.stringify(weeks);
+  if(state.settings.weeks_count===17&&eq(Array.from({length:9},(_,i)=>1+i*2)))return 'Iн 1-17н';
+  if(eq(all)) return '';
+  if(eq(all.filter(n=>n%2))) return 'Iн';
+  if(eq(all.filter(n=>!(n%2)))) return 'IIн';
+  if(weeks.every((n,i)=>n===weeks[0]+i)) return (weeks.length===1?weeks[0]:weeks[0]+'-'+weeks.at(-1))+'н';
+  return weeks.join(',')+'н';
+}
+function compactLabel(lesson) {
+  let label=compactSubject(lesson.subject),kind=state.notation.types[lesson.lesson_type];
+  if(kind&&!label.replace(/\.$/u,'').endsWith(' '+kind.replace(/\.$/u,''))) label+=' '+kind;
+  if(lesson.subgroup) label+=' ('+lesson.subgroup+'пг)';
+  return [compactWeeks(lesson.weeks),label].filter(Boolean).join(' ');
+}
+function compactRoom(lesson) {
+  if(lesson.format!=='дистанционно') return lesson.room;
+  return lesson.room&&!['дист','дистанционно'].includes(lesson.room.toLocaleLowerCase().replace(/\.$/u,''))?lesson.room+' · Дист.':'Дист.';
+}
+function applyTableZoom() {
+  if($('#workspace').hidden)return;
+  const value=$('#table-zoom').value,table=$('#schedule-table'),paper=$('#table-paper'),overview=value==='fit';
+  table.dataset.overview=String(overview);table.style.zoom='1';table.style.transform='none';table.style.margin='0';
+  table.style.position=overview?'absolute':'relative';
+  const width=Number(table.dataset.width),height=table.offsetHeight;
+  const scale=overview?Math.min(1,($('#table-scroll').clientWidth-2)/width,($('#table-scroll').clientHeight-2)/height):Number(value)/100;
+  if(overview)table.style.transform='scale('+scale+')';else table.style.zoom=String(scale);
+  paper.style.width=Math.ceil(width*scale)+'px';paper.style.height=Math.ceil(height*scale)+'px';
+  paper.style.marginInline=overview?'auto':'0';paper.style.overflow=overview?'hidden':'visible';
+  $('#overview-edit').hidden=!overview;
+  $('#grid-hint').textContent=overview?'Весь лист, как в PDF. Нажмите на лист или выберите 100%, чтобы редактировать.':'Нажмите занятие для редактирования, пустую ячейку — для добавления. Полные сведения — в форме.';
+}
 function render() {
-  const settings = state.settings;
-  $('#term-label').textContent = `${settings.academic_year} учебный год · Версия ${settings.version}`;
-  $('#term-description').textContent = settings.title;
-  $('#stat-groups').textContent = state.stats.groups; $('#stat-lessons').textContent = state.stats.lessons; $('#stat-teachers').textContent = state.stats.teachers;
-  $('#stat-groups').nextElementSibling.textContent=plural(state.stats.groups,'группа','группы','групп');
-  $('#stat-lessons').nextElementSibling.textContent=plural(state.stats.lessons,'занятие','занятия','занятий');
-  $('#stat-teachers').nextElementSibling.textContent=plural(state.stats.teachers,'преподаватель','преподавателя','преподавателей');
-  $('#status-hint').textContent = state.lessons.length ? 'Нажмите на занятие для редактирования.' : 'Пустой шаблон готов. Начните с любой ячейки.';
-  $('#day-tabs').innerHTML = state.days.map((d,i) => `<button type="button" data-day="${esc(d)}" class="${d===day?'active':''}" aria-pressed="${d===day}"><span class="day-long">${esc(d)}</span><span class="day-short-tab">${shortDays[i]}</span></button>`).join('') + `<button type="button" data-day="" class="${!day?'active':''}" aria-pressed="${!day}"><span class="day-long">Вся неделя</span><span class="day-short-tab">Неделя</span></button>`;
-  const groups = settings.groups.filter(g => (!$('#course-filter').value || g.course === $('#course-filter').value) && (!$('#group-filter').value || g.id === $('#group-filter').value));
-  const week = Number($('#week-filter').value), search = $('#search-filter').value.trim().toLowerCase();
-  const lessons = state.lessons.filter(l => (!week || l.weeks.includes(week)) && (!search || [l.subject,l.teacher,l.room,l.notes].join(' ').toLowerCase().includes(search)));
-  const cells=indexScheduleCells(lessons);
-  const days = day ? [day] : state.days;
-  let courses = '', i = 0;
-  while (i < groups.length) { let j=i+1; while (j<groups.length && groups[j].course===groups[i].course) j++; courses += `<th colspan="${j-i}">${esc(groups[i].course)}</th>`; i=j; }
-  let html = `<colgroup><col style="width:48px"><col style="width:56px">${groups.map(()=>'<col style="width:240px">').join('')}</colgroup><thead><tr class="course-row"><th class="corner" colspan="2">День / пара</th>${courses}</tr><tr class="group-row"><th class="corner" colspan="2"></th>${groups.map(g=>`<th scope="col">${esc(g.name)}</th>`).join('')}</tr></thead><tbody>`;
-  for (const d of days) {
-    for (let slot=1;slot<=settings.slots_count;slot++) {
-      html += '<tr>';
-      if (slot===1) html += `<th class="day" rowspan="${settings.slots_count}" scope="rowgroup"><span class="day-short">${shortDays[state.days.indexOf(d)]}</span><span class="day-full">${esc(d)}</span></th>`;
-      html += `<th class="time" scope="row"><strong>${slot}</strong>${settings.slot_times[slot-1]?'<small>'+esc(settings.slot_times[slot-1]).replace('-', '<br>')+'</small>':''}</th>`;
-      for (const g of groups) {
-        const cell = cells.get(JSON.stringify([d,slot,g.id])) || [];
-        html += `<td class="cell" data-drop-day="${esc(d)}" data-drop-slot="${slot}" data-drop-group="${esc(g.id)}">` + cell.map(l => {
-          const detail = [l.room,l.teacher, l.format==='дистанционно'?'Дистанционно':''].filter(Boolean).join(' · ');
-          const rule = [l.lesson_type, weekLabel(l.weeks), l.subgroup?`${l.subgroup} пг`:'', l.duration>1?`${l.slot}–${l.slot+l.duration-1} пары`:''].filter(Boolean).join(' · ');
-          return `<button type="button" class="lesson-card ${esc(l.department)} ${l.changed?'changed':''} ${slot!==l.slot?'continuation':''}" draggable="true" data-lesson="${l.id}" title="${esc([l.subject,l.notes].filter(Boolean).join('. '))}"><span class="lesson-rule">${esc(rule)}</span><strong>${slot!==l.slot?'Продолжение: ':''}${esc(l.subject)}</strong>${detail?`<span class="lesson-detail">${esc(detail)}</span>`:''}<span class="lesson-category">${esc({vm:'Кафедра ВМ',vega:'Кафедра Веги',other:'Другая кафедра'}[l.department])}</span>${resourceWarning(l)}${l.changed?'<span class="lesson-flag">Изменено</span>':''}${l.groups.length>1?`<span class="lesson-detail">Общее занятие · ${l.groups.length} ${plural(l.groups.length,'группа','группы','групп')}</span>`:''}</button>`;
-        }).join('') + `<button type="button" class="cell-add ${cell.length?'compact':''}" data-add="1" data-day="${esc(d)}" data-slot="${slot}" data-group="${esc(g.id)}" aria-label="Добавить занятие: ${esc(g.name)}, ${esc(d)}, ${slot} пара"><span><i class="ui-icon icon-plus" aria-hidden="true"></i>Добавить</span></button></td>`;
-      }
-      html += '</tr>';
-    }
+  const settings=state.settings,overview=$('#table-zoom').value==='fit';
+  $('#term-label').textContent=`${settings.academic_year} учебный год · Версия ${settings.version}`;
+  $('#day-tabs').innerHTML=state.days.map((d,i)=>`<button type="button" data-day="${esc(d)}" class="${d===day?'active':''}" aria-pressed="${d===day}"><span class="day-long">${esc(d)}</span><span class="day-short-tab">${shortDays[i]}</span></button>`).join('')+`<button type="button" data-day="" class="${!day?'active':''}" aria-pressed="${!day}"><span class="day-long">Вся неделя</span><span class="day-short-tab">Неделя</span></button>`;
+  const groups=settings.groups.filter(g=>(!$('#course-filter').value||g.course===$('#course-filter').value)&&(!$('#group-filter').value||g.id===$('#group-filter').value));
+  const week=Number($('#week-filter').value),search=$('#search-filter').value.trim().toLowerCase();
+  const lessons=state.lessons.filter(l=>(!week||l.weeks.includes(week))&&(!search||[l.subject,compactSubject(l.subject),l.teacher,l.room,l.notes].join(' ').toLowerCase().includes(search)));
+  const cells=indexScheduleCells(lessons),days=day?[day]:state.days,covered=new Set(),spans=new Map();
+  for(const d of days) for(const g of groups) for(let slot=1;slot<=settings.slots_count;slot++) {
+    const key=JSON.stringify([d,slot,g.id]),cell=cells.get(key)||[];
+    if(covered.has(key)||cell.length!==1) continue;
+    const lesson=cell[0];if(lesson.slot!==slot||lesson.duration<2) continue;
+    const keys=Array.from({length:lesson.duration},(_,i)=>JSON.stringify([d,slot+i,g.id]));
+    if(keys.every(k=>cells.get(k)?.length===1&&cells.get(k)[0].id===lesson.id)) {spans.set(key,lesson.duration);keys.slice(1).forEach(k=>covered.add(k));}
   }
-  html += '</tbody>';
-  $('#schedule-table').innerHTML = html; $('#schedule-table').hidden = false; $('#loading').hidden = true;
-  for (const [id,key] of [['subjects','subject'],['teachers','teacher'],['rooms','room']]) $('#'+id).innerHTML = [...new Set(state.lessons.map(l=>l[key]).filter(Boolean))].sort().map(v=>`<option value="${esc(v)}"></option>`).join('');
-  $('#export-svg').href = '/api/planner/sheet.svg?'+sheetParams();
-  updatePublication();
+  let courses='',i=0;
+  while(i<groups.length) {let j=i+1;while(j<groups.length&&groups[j].course===groups[i].course)j++;courses+=`<th colspan="${j-i}">${esc(groups[i].course)}</th>`;i=j;}
+  const width=128+groups.length*224;
+  let html=`<caption><strong>${esc(settings.title.toLocaleUpperCase())} ${esc(settings.academic_year)} УЧЕБНОГО ГОДА</strong><span>версия ${esc(settings.version)}</span></caption><colgroup><col style="width:32px"><col style="width:32px">${groups.map(()=>'<col style="width:224px">').join('')}<col style="width:32px"><col style="width:32px"></colgroup><thead><tr class="group-row"><th class="corner" colspan="2">День / пара</th>${groups.map(g=>`<th scope="col">${esc(g.name)}</th>`).join('')}<th colspan="2" class="mirror-corner"></th></tr></thead><tbody>`;
+  for(const d of days) for(let slot=1;slot<=settings.slots_count;slot++) {
+    html+=`<tr class="${slot===1?'day-start':''}">`;
+    if(slot===1)html+=`<th class="day" aria-label="${esc(d)}" rowspan="${settings.slots_count}" scope="rowgroup">${shortDays[state.days.indexOf(d)].toLocaleUpperCase()}</th>`;
+    html+=`<th class="time" scope="row" title="${esc(settings.slot_times[slot-1])}">${slot}</th>`;
+    for(const g of groups) {
+      const key=JSON.stringify([d,slot,g.id]),cell=cells.get(key)||[];if(covered.has(key))continue;
+      const duration=spans.get(key)||1,tag=overview?'div':'button';
+      html+=`<td class="cell ${cell.length?'has-lessons':''} ${duration>1?'merged-cell':''}" rowspan="${duration}" ${duration>1?`style="background:${state.notation.colors[cell[0].department]}"`:''} data-drop-day="${esc(d)}" data-drop-slot="${slot}" data-drop-group="${esc(g.id)}">`;
+      html+=cell.map(l=>{
+        const details=[l.subject,l.teacher,l.room,l.notes,weekLabel(l.weeks),l.subgroup?l.subgroup+' пг':'',l.duration>1?l.duration+' пары':'',l.changed?'Изменено':''].filter(Boolean).join(' · ');
+        return `<${tag} ${overview?'':'type="button" draggable="true"'} class="lesson-card ${esc(l.department)} ${l.lesson_type==='блок'&&!compactRoom(l)?'block-card':''} ${l.lesson_type==='блок'&&l.subject.trim().toLocaleLowerCase()==='спецрасписание'?'special-block':''} ${l.changed?'changed':''}" data-lesson="${l.id}" title="${esc(details)}" aria-label="${esc(details)}" ${duration>1?`style="min-height:${duration*(overview?32:44)}px"`:''}><span class="lesson-subject">${l.changed?'<span class="change-mark" aria-label="Изменено">*</span>':''}${esc(compactLabel(l))}</span><span class="lesson-room">${esc(compactRoom(l))}</span></${tag}>`;
+      }).join('');
+      if(!overview) html+=`<button type="button" class="cell-add ${cell.length?'compact':''}" data-add="1" data-day="${esc(d)}" data-slot="${slot}" data-group="${esc(g.id)}" aria-label="Добавить занятие: ${esc(g.name)}, ${esc(d)}, ${slot} пара"><span><i class="ui-icon icon-plus" aria-hidden="true"></i>Добавить</span></button>`;
+      html+='</td>';
+    }
+    html+=`<th class="time mirror" aria-hidden="true">${slot}</th>`;
+    if(slot===1) html+=`<th class="day mirror" aria-hidden="true" rowspan="${settings.slots_count}">${shortDays[state.days.indexOf(d)].toLocaleUpperCase()}</th>`;
+    html+='</tr>';
+  }
+  html+=`</tbody><tfoot><tr class="course-row"><th colspan="2"></th>${courses}<th colspan="2"></th></tr></tfoot>`;
+  const table=$('#schedule-table');table.innerHTML=html;table.style.width=width+'px';table.dataset.width=width;table.hidden=false;$('#loading').hidden=true;
+  $('#notation-legend').replaceChildren(...state.notation.legend.map(text=>{const line=document.createElement('span');line.textContent=text;return line;}));
+  for(const [id,key] of [['subjects','subject'],['teachers','teacher'],['rooms','room']]) $('#'+id).innerHTML=[...new Set(state.lessons.map(l=>l[key]).filter(Boolean))].sort().map(v=>`<option value="${esc(v)}"></option>`).join('');
+  applyTableZoom();updatePublication();renderDatabase();renderWorkspace();
 }
 function renderLoadState() {
   $('#workspace').setAttribute('aria-busy',String(ui.load.active>0));
-  $('#refresh-button').disabled = ui.load.active>0;
-  for (const id of ['add-button','settings-button']) $('#'+id).disabled = !state || state.revision < ui.load.minimumRevision;
-  if (state) updatePublication();
+  for (const id of ['add-button','settings-button','database-add','new-period','new-version']) $('#'+id).disabled = !state || ui.workspaceBusy || state.revision < ui.load.minimumRevision;
+  if (state) {updatePublication();updateWorkspaceControls();}
   $('#load-status').hidden = !ui.load.error && !ui.load.active;
-  $('#load-status').textContent = ui.load.error ? 'Не удалось обновить данные: '+ui.load.error+'. Нажмите «Обновить».' : 'Обновляем серверный снимок…';
+  $('#load-status').textContent = ui.load.error ? 'Не удалось обновить данные: '+ui.load.error+'. Обновите страницу.' : 'Обновляем серверный снимок…';
   if (!state) {
     $('#publish-button').disabled = true;
     if (ui.load.error) {
@@ -318,6 +363,7 @@ function populateLessonChoices() {
   }
 }
 function openEditor(lesson=null, cell={}) {
+  if(ui.workspaceBusy)return;
   if(state.revision < ui.load.minimumRevision) { toast('Дождитесь обновления серверного снимка.'); return; }
   editing = lesson?.id || null; clearFieldErrors(form); form.reset(); $('#lesson-error').hidden = true;
   const settings=state.settings;
@@ -325,13 +371,14 @@ function openEditor(lesson=null, cell={}) {
   ui.editors.lesson.slotsCount = settings.slots_count;
   ui.editors.lesson.groups = structuredClone(settings.groups);
   ui.editors.lesson.resources=structuredClone(settings.resources);
-  for(const kind of ['teacher','room']) field(kind+'_id').innerHTML='<option value="">Свободный текст / не выбран</option>'+settings.resources[kind==='teacher'?'teachers':'rooms'].map(r=>`<option value="${esc(r.id)}">${esc(r.name)} · ${esc(r.description||r.id)}</option>`).join('');
+  for(const kind of ['teacher','room']) field(kind+'_id').innerHTML='<option value="">Без выбора записи</option>'+settings.resources[kind==='teacher'?'teachers':'rooms'].map(r=>`<option value="${esc(r.id)}">${esc(r.name)} · ${esc(r.description||r.id)}</option>`).join('');
   populateLessonChoices();
   field('day').innerHTML = state.days.map(d=>`<option>${esc(d)}</option>`).join('');
   field('slot').innerHTML = Array.from({length:settings.slots_count},(_,i)=>`<option value="${i+1}">${i+1} пара</option>`).join('');
   field('duration').innerHTML = Array.from({length:settings.slots_count},(_,i)=>`<option value="${i+1}">${i+1} ${plural(i+1,'пара','пары','пар')}</option>`).join('');
   const defaults={subject:'',day:cell.day||day||state.days[0],slot:cell.slot||1,duration:1,groups:[cell.group||$('#group-filter').value||settings.groups.find(g=>!$('#course-filter').value||g.course===$('#course-filter').value)?.id||settings.groups[0].id],weeks:Number($('#week-filter').value)?[Number($('#week-filter').value)]:Array.from({length:settings.weeks_count},(_,i)=>i+1),subgroup:'',lesson_type:'лекция',teacher_id:null,room_id:null,teacher:'',room:'',format:'очно',department:'vm',notes:'',changed:false};
   const values = lesson || defaults;
+  $('#resource-links').open=!!(values.teacher_id||values.room_id);
   for (const [key,value] of Object.entries(values)) {const el=field(key);if(el){const normalizedValue=value??'';if(el.type==='checkbox') el.checked=value; else {
     // Preserve a stored value even if a newer/older server omitted its option.
     if (el.tagName === 'SELECT' && ![...el.options].some(option => option.value === String(normalizedValue))) el.add(new Option(String(normalizedValue), String(normalizedValue)));
@@ -341,7 +388,7 @@ function openEditor(lesson=null, cell={}) {
   $('#week-checks').innerHTML = Array.from({length:settings.weeks_count},(_,i)=>`<label><input type="checkbox" value="${i+1}" aria-label="${i+1} учебная неделя" ${values.weeks.includes(i+1)?'checked':''}><span>${i+1}</span></label>`).join('');
   $('#lesson-heading').textContent = editing ? 'Редактировать занятие' : 'Новое занятие';
   $('#lesson-context').textContent = lesson ? `${lesson.day} · ${lesson.slot} пара` : 'Занятие в черновике';
-  $('#delete-lesson').hidden = !editing; $('#duplicate-lesson').hidden = !editing; beginEditor('lesson');updateWeeksCaption();updateResourceStatus();
+  $('#delete-lesson').hidden = !editing; beginEditor('lesson');updateWeeksCaption();updateResourceStatus();
   if (!$('#lesson-dialog').open) $('#lesson-dialog').showModal();
   field('subject').focus();
 }
@@ -366,7 +413,6 @@ form.addEventListener('change',()=>{trackEditor('lesson');updateWeeksCaption();u
 $('#close-lesson').onclick=closeEditor;
 $('#lesson-dialog').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});
 $('#delete-lesson').onclick=async()=>{if(!await confirmAction('Удалить занятие?', 'Занятие будет удалено из всех выбранных групп. На доске изменение появится после публикации.', 'Удалить'))return;setSaving(true);try{await api('/api/planner/lessons/'+editing,'DELETE',undefined,{expected:ui.editors.lesson.revision});finishEditor('lesson');refreshAfterSave('Занятие удалено');}catch(error){setSaving(false);showError($('#lesson-error'),error);}finally{setSaving(false);}};
-$('#duplicate-lesson').onclick=()=>{try{const value=formPayload();openEditor({...value,id:null});ui.editors.lesson.baseline=null;trackEditor('lesson');toast('Выберите другое время, группы или недели для копии');}catch(error){showError($('#lesson-error'),error);}};
 $('.week-presets').onclick=e=>{const type=e.target.dataset.weeks;if(!type)return;document.querySelectorAll('#week-checks input').forEach(n=>n.checked=type==='all'||(type==='odd'?Number(n.value)%2:!(Number(n.value)%2)));trackEditor('lesson');updateWeeksCaption();};
 $('#select-course').onclick=()=>{
   const groups=ui.editors.lesson.groups,selected=selectedGroups();
@@ -386,15 +432,29 @@ function renderTimeInputs(count) {
   syncTimeValues();
   $('#slot-time-inputs').innerHTML=Array.from({length:count},(_,i)=>`<label>${i+1} пара<input placeholder="ЧЧ:ММ-ЧЧ:ММ" aria-label="Время ${i+1} пары" value="${esc(ui.editors.settings.timeValues[i] ?? '')}" maxlength="11"></label>`).join('');
 }
-$('#settings-button').onclick=()=>{
+function openSettings(kind=null,focusId=null,add=false){
+  if(ui.workspaceBusy)return;
   const f=$('#settings-form'); clearFieldErrors(f);
   for (const key of ['title','academic_year','version','weeks_count','slots_count']) f.elements.namedItem(key).value=state.settings[key];
   for(const kind of ['teachers','rooms']) { $('#catalog-'+kind).replaceChildren();state.settings.resources[kind].forEach(r=>catalogRow(kind,r)); }
   $('#settings-groups').innerHTML=''; state.settings.groups.forEach(settingsGroup);
   $('#slot-time-inputs').innerHTML=''; ui.editors.settings.timeValues=structuredClone(state.settings.slot_times);
   renderTimeInputs(state.settings.slots_count); $('#settings-error').hidden=true;
-  beginEditor('settings'); $('#settings-dialog').showModal();
-};
+  const dialog=$('#settings-dialog');dialog.dataset.catalog=kind||'';
+  $('#settings-heading').textContent=kind==='teachers'?'База преподавателей':kind==='rooms'?'База аудиторий':'Настройки семестра';
+  ui.editors.settings.saveLabel=kind?'Сохранить базу':'Сохранить настройки';
+  $('#save-settings').textContent=ui.editors.settings.saveLabel;
+  dialog.querySelectorAll('.drawer-body > *').forEach(node=>{
+    if(node.id==='settings-error')return;
+    const catalog=node.querySelector?.('[id^="catalog-"]');
+    node.hidden=kind?node.id!=='settings-error'&&catalog?.id!=='catalog-'+kind:!!catalog;
+    if(catalog&&kind)node.open=true;
+  });
+  beginEditor('settings'); dialog.showModal();
+  if(add)$('#add-'+kind).click();
+  if(focusId){const row=[...$('#catalog-'+kind).children].find(n=>n.dataset.id===focusId);row?.querySelector('input').focus();}
+}
+$('#settings-button').onclick=()=>openSettings();
 $('#settings-form').elements.namedItem('slots_count').oninput=e=>{
   const count=Number(e.target.value); if(count>=1&&count<=12) renderTimeInputs(count);
 };
@@ -414,8 +474,6 @@ $('#settings-form').onsubmit=async e=>{
   } catch(error) { setEditorSaving('settings',false); showError($('#settings-error'),error); }
   finally { setEditorSaving('settings',false); }
 };
-$('#import-button').onclick=()=>{$('#import-file').click();$('.export-menu').open=false;};
-$('#import-file').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>state.limits.document_bytes)throw new Error('Размер файла не должен превышать 2 МБ.');const data=JSON.parse(await file.text());if(!await confirmAction('Открыть файл расписания?', 'Текущий черновик будет заменён содержимым файла. Сначала сохраните JSON, если хотите оставить текущую версию.', 'Открыть файл'))return;await api('/api/planner/import','POST',data);await load();toast('Расписание загружено из файла');}catch(error){toast(error.message);}};
 $('#print-button').onclick=()=>{
   const params=sheetParams();
   if(params.has('group')) params.set('group_label',$('#group-filter').selectedOptions[0].textContent);
@@ -478,16 +536,9 @@ $('#schedule-table').addEventListener('drop', async e=>{
   catch(error){await confirmAction('Не удалось перенести занятие',error.message+(error.conflicts?.length?' '+error.conflicts.map(c=>c.subject+': '+c.reasons.join('; ')).join('. '):''),'Понятно');}
 });
 
-$('#refresh-button').onclick=async()=>{try{await load();toast('Черновик обновлён');}catch(error){toast(error.message);}};
 
-$('#rail-settings').onclick=()=>$('#settings-button').click();
 
-function resourceWarning(lesson) {
-  const checks=state.resource_checks?.[lesson.id];
-  const labels=[];
-  for(const kind of ['teacher','room']) if(['unverified','ambiguous','missing'].includes(checks?.[kind]?.status)) labels.push(kind==='teacher'?'преподаватель':'аудитория');
-  return labels.length ? `<span class="lesson-detail resource-warning">Не проверено: ${esc(labels.join(', '))}</span>` : '';
-}
+
 function updateResourceStatus() {
   for(const kind of ['teacher','room']) {
     const id=field(kind+'_id').value,text=field(kind).value.trim();
@@ -495,7 +546,7 @@ function updateResourceStatus() {
     const record=catalog.find(r=>r.id===id);
     const key=s=>s.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
     const matches=catalog.filter(r=>[r.name,...r.aliases].some(label=>key(label)===key(text)));
-    const message=kind==='room'&&(field('format').value==='дистанционно'||record?.virtual) ? 'Физическая аудитория не требуется.' : record ? 'Выбрана запись: '+record.name+' · '+(record.description||record.id) : !text ? 'Не указано — пересечения ресурса не проверяются.' : matches.length===1 ? 'При сохранении будет связан ID: '+matches[0].id : matches.length>1 ? 'Неоднозначное имя — выберите запись справочника. Пока не проверено.' : 'Нет в справочнике — пересечения ресурса не проверяются.';
+    const message=kind==='room'&&(field('format').value==='дистанционно'||record?.virtual) ? 'Физическая аудитория не требуется.' : record ? 'Выбрана запись: '+record.name+' · '+(record.description||record.id) : !text ? 'Не указано — пересечения ресурса не проверяются.' : matches.length===1 ? 'Есть совпадение: '+matches[0].name+'. Выберите запись выше для проверки занятости.' : matches.length>1 ? 'Имя есть у нескольких записей. Можно сохранить текстом или выбрать конкретную запись для проверки занятости.' : 'Можно сохранить обычным текстом. Занятость ресурса без привязки не проверяется.';
     $('#'+kind+'-status').textContent=message;
   }
 }
@@ -526,4 +577,123 @@ for(const kind of ['teachers','rooms']) $('#add-'+kind).onclick=()=>{
   if(rows.children.length>=1000) {toast('В справочнике может быть не более 1000 записей.');return;}
   catalogRow(kind,{id:crypto.randomUUID(),name:'',description:'',aliases:[],virtual:false});
   trackEditor('settings'); rows.lastElementChild.querySelector('input').focus();
+};
+
+$('#table-zoom').onchange=render;
+$('#overview-edit').onclick=()=>{$('#table-zoom').value='100';render();$('#table-scroll').focus();};
+new ResizeObserver(()=>{if(state)applyTableZoom();}).observe($('#table-scroll'));
+
+// Navigation leaves form drafts in their guarded modal editors.
+const viewTitles={schedule:'Расписание',lessons:'База занятий',teachers:'Преподаватели',rooms:'Аудитории'};
+function navigate(view){
+  activeView=view;$('#workspace').hidden=view!=='schedule';$('#database').hidden=view==='schedule';
+  $('#page-title').textContent=viewTitles[view];
+  document.querySelectorAll('[data-view]').forEach(n=>{n.classList.toggle('active',n.dataset.view===view);if(n.dataset.view===view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+  $('#database-search').value='';renderDatabase();if(view==='schedule')applyTableZoom();
+}
+$('.sidebar nav').onclick=e=>{const target=e.target.closest('[data-view]');if(target)navigate(target.dataset.view);};
+function renderDatabase(){
+  if(!state||activeView==='schedule')return;
+  const query=$('#database-search').value.trim().toLocaleLowerCase();
+  const lessons=activeView==='lessons',kind=activeView;
+  $('#database-description').textContent=lessons?'Занятия текущего расписания. Выберите строку, чтобы изменить время, группы или недели.':'Записи базы используются по желанию. В занятиях можно по-прежнему вводить обычный текст.';
+  $('#database-add').lastChild.textContent=lessons?'Добавить занятие':kind==='teachers'?'Добавить преподавателя':'Добавить аудиторию';
+  const rows=(lessons?state.lessons:state.settings.resources[kind]).filter(r=>JSON.stringify(r).toLocaleLowerCase().includes(query));
+  $('#database-list').innerHTML=rows.length?rows.map(r=>{
+    const title=lessons?r.subject:r.name;
+    const detail=lessons?[r.day,`${r.slot} пара`,...r.groups.map(id=>state.settings.groups.find(g=>g.id===id)?.name),weekLabel(r.weeks,state.settings.weeks_count),r.teacher,r.room].filter(Boolean).join(' · '):[r.description,...r.aliases].filter(Boolean).join(' · ');
+    return `<button type="button" class="database-row" data-record="${esc(r.id)}"><span><strong>${esc(title)}</strong><small>${esc(detail||'Без дополнительных сведений')}</small></span><span class="record-edit">Изменить</span></button>`;
+  }).join(''):'<p class="database-empty">'+(query?'Ничего не найдено.':'Записей пока нет. Нажмите «Добавить», чтобы создать первую.')+'</p>';
+}
+$('#database-search').oninput=renderDatabase;
+$('#database-add').onclick=()=>{if(!state)return;if(activeView==='lessons')openEditor();else openSettings(activeView,null,true);};
+$('#database-list').onclick=e=>{const row=e.target.closest('[data-record]');if(!row)return;if(activeView==='lessons')openEditor(state.lessons.find(l=>l.id===row.dataset.record));else openSettings(activeView,row.dataset.record);};
+// A gesture that starts inside a dialog must not dismiss it when released outside.
+function closeOnBackdrop(dialog,close){
+  let startedOutside=false;
+  const outside=event=>{
+    const rect=dialog.getBoundingClientRect();
+    return event.target===dialog&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom);
+  };
+  dialog.addEventListener('pointerdown',event=>{startedOutside=event.button===0&&outside(event);});
+  dialog.addEventListener('pointercancel',()=>{startedOutside=false;});
+  dialog.addEventListener('click',event=>{
+    const dismiss=startedOutside&&outside(event);startedOutside=false;
+    if(dismiss)close();
+  });
+}
+closeOnBackdrop($('#lesson-dialog'),()=>closeEditorForm('lesson'));
+closeOnBackdrop($('#settings-dialog'),()=>closeEditorForm('settings'));
+closeOnBackdrop($('#confirm-dialog'),()=>$('#confirm-cancel').click());
+
+function renderWorkspace(){
+  if(!state?.workspace)return;
+  const workspace=state.workspace,previous=$('#version-select').value;
+  $('#period-select').innerHTML=workspace.periods.map(p=>`<option value="${esc(p.id)}">${esc(p.academic_year)} · ${p.term==='autumn'?'осенний':'весенний'} семестр</option>`).join('');
+  $('#period-select').value=workspace.active_period_id;
+  $('#version-select').innerHTML='<option value="">Выберите версию</option>'+workspace.versions.map(v=>`<option value="${esc(v.id)}">${esc(v.name)} · ${v.lesson_count} ${plural(v.lesson_count,'занятие','занятия','занятий')}</option>`).join('');
+  $('#version-select').value=workspace.versions.some(v=>v.id===previous)?previous:'';
+  updateWorkspaceControls();
+}
+function updateWorkspaceControls(){
+  const busy=!state||ui.workspaceBusy||state.revision<ui.load.minimumRevision;
+  const publishing=state?.publication?.status==='running'||ui.publication.starting;
+  $('#period-select').disabled=busy||publishing;
+  $('#version-select').disabled=busy||!state?.workspace?.versions.length;
+  $('#restore-version').disabled=busy||publishing||!$('#version-select').value;
+  $('#new-period').disabled=busy||publishing;
+}
+function openWorkspaceEditor(kind){
+  if(!state||ui.workspaceBusy)return;
+  const owner=$('#'+kind+'-form');owner.reset();clearFieldErrors(owner);$('#'+kind+'-error').hidden=true;
+  if(kind==='period'){
+    const active=state.workspace.periods.find(p=>p.id===state.workspace.active_period_id);
+    const year=Number(active.academic_year.slice(0,4))+(active.term==='spring'?1:0);
+    owner.elements.academic_year.value=Number.isFinite(year)&&year>=2000?year+'/'+String((year+1)%100).padStart(2,'0'):'';
+    owner.elements.term.value=active.term==='autumn'?'spring':'autumn';
+  }else{
+    let next=(parseInt(state.settings.version,10)||0)+1;
+    while(state.workspace.versions.some(v=>v.name==='Версия '+next))next++;
+    owner.elements.name.value='Версия '+next;
+  }
+  beginEditor(kind);$('#'+kind+'-dialog').showModal();
+}
+for(const kind of ['period','version']){
+  $('#new-'+kind).onclick=()=>openWorkspaceEditor(kind);
+  $('#close-'+kind).onclick=()=>closeEditorForm(kind);
+  $('#'+kind+'-dialog').addEventListener('cancel',e=>{e.preventDefault();closeEditorForm(kind);});
+  closeOnBackdrop($('#'+kind+'-dialog'),()=>closeEditorForm(kind));
+  const owner=$('#'+kind+'-form');
+  owner.addEventListener('input',()=>trackEditor(kind));owner.addEventListener('change',()=>trackEditor(kind));
+  owner.onsubmit=async e=>{
+    e.preventDefault();if(ui.editors[kind].saving)return;
+    $('#'+kind+'-error').hidden=true;
+    try{
+      validateForm(owner);trackEditor(kind);setEditorSaving(kind,true);ui.workspaceBusy=true;renderLoadState();
+      ui.publication.epoch++;
+      await api('/api/planner/'+(kind==='period'?'periods':'versions'),'POST',structuredClone(ui.editors[kind].draft),{expected:ui.editors[kind].revision});
+      finishEditor(kind);await refreshAfterSave(kind==='period'?'Учебный период создан':'Версия сохранена');
+    }catch(error){showError($('#'+kind+'-error'),error);}
+    finally{setEditorSaving(kind,false);ui.workspaceBusy=false;renderLoadState();}
+  };
+}
+$('#period-select').onchange=async e=>{
+  const identifier=e.target.value,expected=state.revision;
+  try{
+    ui.workspaceBusy=true;renderLoadState();ui.publication.epoch++;
+    await api('/api/planner/periods/'+identifier+'/activate','POST',undefined,{expected});
+    await load();toast('Учебный период открыт');
+  }catch(error){toast(error.message);$('#period-select').value=state.workspace.active_period_id;}
+  finally{ui.workspaceBusy=false;renderLoadState();}
+};
+$('#version-select').onchange=updateWorkspaceControls;
+$('#restore-version').onclick=async()=>{
+  const identifier=$('#version-select').value,expected=state.revision;
+  if(!identifier||!await confirmAction('Восстановить сохранённую версию?','Рабочее расписание этого периода будет заменено. Его текущее состояние автоматически сохранится отдельной версией.','Восстановить'))return;
+  try{
+    ui.workspaceBusy=true;renderLoadState();ui.publication.epoch++;
+    await api('/api/planner/versions/'+identifier+'/restore','POST',undefined,{expected});
+    await load();toast('Версия восстановлена');
+  }catch(error){toast(error.message);}
+  finally{ui.workspaceBusy=false;renderLoadState();}
 };

@@ -121,8 +121,8 @@ class SemesterBoardAdapter:
     def prepare(self, sheets):
         import base64
         import json
-        if len(sheets) != 6:
-            raise ValueError('Для публикации семестра нужны шесть листов.')
+        if len(sheets) != 1:
+            raise ValueError('Для публикации нужен один полный недельный лист.')
         images = []
         for sheet in sheets:
             raw = sheet.svg.encode('utf-8')
@@ -144,12 +144,12 @@ class SemesterBoardAdapter:
         from .publication_contracts import PublishedBoard
         expected_images = plan['content']['images']
         ids = receipt.get('ids',{}).get('images',[])
-        if (len(expected_images) != 6
+        if (len(expected_images) not in (1,6)
                 or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',str(receipt.get('id','')))
                 or receipt.get('imported',{}).get('images') != len(expected_images)
                 or len(ids) != len(expected_images) or len(set(ids)) != len(ids)
                 or any(not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9-]{1,64}',value) for value in ids)):
-            raise ValueError('cnvs.app не подтвердил атомарное создание всех шести листов; ссылка не переключена.')
+            raise ValueError('cnvs.app не подтвердил атомарное создание полного расписания; ссылка не переключена.')
         snapshot = _request('GET','/api/boards/'+receipt['id'])
         images = {image['id']:image for image in snapshot.get('images',[])}
         if len(images) != len(expected_images):

@@ -17,7 +17,7 @@ def check_visual(base):
             page.on('response',lambda r: failures.append((r.status,r.url)) if r.status>=400 else None)
             page.goto(base,wait_until='networkidle')
             page.evaluate('document.fonts.ready')
-            expect(page.locator('#stat-lessons')).to_be_visible()
+            expect(page.locator('#schedule-table')).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
             assert page.evaluate('document.fonts.check("16px Onest")'),width
             page.screenshot(path=str(out/f'{width}-editor.png'),full_page=True)

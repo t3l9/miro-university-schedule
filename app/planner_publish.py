@@ -3,17 +3,13 @@ import threading
 import xml.etree.ElementTree as ET
 
 from . import planner_render,observability as obs
-from .config import DAYS
 from .publication_contracts import BoardPublication,PublicationJobs,RenderedSheet,LostOwnership
 
 
 def prepare_sheets(snapshot):
-    sheets,y=[],100
-    for day in DAYS:
-        svg=planner_render.sheet(snapshot,day=day)
-        root=ET.fromstring(svg);width,height=int(root.attrib['width']),int(root.attrib['height'])
-        sheets.append(RenderedSheet(svg=svg,x=200,y=y,width=width,height=height));y+=height+80
-    return sheets
+    svg=planner_render.sheet(snapshot)
+    root=ET.fromstring(svg);width,height=int(root.attrib['width']),int(root.attrib['height'])
+    return [RenderedSheet(svg=svg,x=200,y=100,width=width,height=height)]
 
 
 def process_once(jobs:PublicationJobs,board:BoardPublication,*,on_claim=None,check_active=None):

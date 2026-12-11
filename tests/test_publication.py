@@ -31,11 +31,12 @@ class PublicationTests(unittest.TestCase):
         self.calls.append((method,path))
         if method == 'POST':
             self.assertEqual(path, '/api/boards')
-            self.assertEqual(len(body['content']['images']), 6)
+            self.assertIn(len(body['content']['images']),(1,6))
+            count=len(body['content']['images'])
             board_id = 'version-' + str(len(self.boards))
-            ids = [f'{board_id}-{i}' for i in range(6)]
+            ids = [f'{board_id}-{i}' for i in range(count)]
             self.boards[board_id] = {'images':[{'id':ident, **deepcopy(image)} for ident,image in zip(ids,body['content']['images'])]}
-            return {'id':board_id,'imported':{'images':6},'ids':{'images':ids}}
+            return {'id':board_id,'imported':{'images':count},'ids':{'images':ids}}
         return deepcopy(self.boards[path.rsplit('/',1)[-1]])
 
     def assert_previous(self):
@@ -104,7 +105,7 @@ class PublicationTests(unittest.TestCase):
                         if damage == 'missing':
                             result['images'].pop()
                         else:
-                            result['images'][1]['dataUrl'] = 'different semester'
+                            result['images'][0]['dataUrl'] = 'different semester'
                     return result
                 with patch.object(cnvs_client,'_request',side_effect=damaged):
                     publish.process_once(self.jobs,self.adapter)

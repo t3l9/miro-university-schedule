@@ -66,7 +66,7 @@ def publication_process(path, barrier, queue):
             with open(path+'.requests','a') as log:
                 log.write('POST\n')
             time.sleep(.15)
-            return {'id':'new-board','imported':{'images':6},'ids':{'images':[f'image-{i}' for i in range(6)]}}
+            return {'id':'new-board','imported':{'images':1},'ids':{'images':[f'image-{i}' for i in range(1)]}}
         with planner.transaction() as connection:
             plan = json.loads(connection.execute('SELECT plan FROM publication_jobs ORDER BY created_at DESC LIMIT 1').fetchone()['plan'])
         return {'images':[{'id':f'image-{i}',**image} for i,image in enumerate(plan['content']['images'])]}
@@ -167,7 +167,7 @@ class TransactionTests(unittest.TestCase):
         jobs = planner.publication_jobs()
         job = jobs.claim()
         plan = SemesterBoardAdapter().prepare(publish.prepare_sheets(job.snapshot))
-        result = {'id':'new-board','imported':{'images':6},'ids':{'images':[f'image-{i}' for i in range(6)]}}
+        result = {'id':'new-board','imported':{'images':1},'ids':{'images':[f'image-{i}' for i in range(1)]}}
         jobs.prepared(job,plan)
         jobs.received(job,result)
         with planner.transaction() as connection:

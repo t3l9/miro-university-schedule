@@ -79,7 +79,10 @@ def check_browser(base):
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(base, wait_until='networkidle')
                 page.evaluate('document.fonts.ready')
-                expect(page.locator('#stat-groups')).to_have_text('17')
+                expect(page.locator('#schedule-table')).to_be_visible()
+                expect(page.locator('.sidebar')).to_have_count(1)
+                expect(page.locator('.app-header #settings-button')).to_have_count(0)
+                expect(page.locator('#settings-button')).to_have_count(1)
                 assert page.evaluate('document.fonts.check("16px Onest")')
                 palette = page.evaluate("""() => {
                     const s=getComputedStyle(document.documentElement);

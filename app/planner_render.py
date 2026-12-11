@@ -1,166 +1,134 @@
-"""Векторное представление семестровой таблицы для печати и cnvs.app."""
+"""Compact timetable sheet, using the reference's notation, grid and room columns."""
 from html import escape
+import math
 from .config import DAYS
-from .schedule_view import index_cells
-from .svg_text import wrap, measure, xml_text, require_xml_text, line_metrics
+from .svg_text import wrap,measure,xml_text,require_xml_text,font
+from .schedule_view import index_cells,merged_slots
+from .planner_notation import COLORS,legend,lesson_label,room_label,subject_label,week_label,background
 
-COLORS = {'vm': '#fff3a6', 'vega': '#e5f6b6', 'other': '#d8f1fc'}
-CW, RH, LEFT = 280, 116, 128
-
-
-def week_label(weeks, total):
-    weeks = sorted(weeks)
-    if weeks == list(range(1, total + 1)):
-        return 'Все недели'
-    if weeks == list(range(1, total + 1, 2)):
-        return 'I · нечётные'
-    if weeks == list(range(2, total + 1, 2)):
-        return 'II · чётные'
-    ranges = []
-    start = end = weeks[0]
-    for value in weeks[1:]:
-        if value == end + 1:
-            end = value
-        else:
-            ranges.append(str(start) if start == end else f'{start}–{end}')
-            start = end = value
-    ranges.append(str(start) if start == end else f'{start}–{end}')
-    return ', '.join(ranges) + ' нед.'
+CW,RH,LEFT,RIGHT,MARGIN,ROOM=224,32,64,48,16,64
 
 
-def sheet(state, day=None, week=0, group=None, course=None, search=''):
-    settings = state['settings']
-    groups = [g for g in settings['groups'] if (not group or group == g['id']) and (not course or course == g['course'])]
-    if not groups:
-        raise ValueError('Группа или курс не найдены')
-    if day and day not in DAYS:
-        raise ValueError('Неизвестный день')
-    if week < 0 or week > settings['weeks_count']:
-        raise ValueError('Неделя вне семестра')
-    search = require_xml_text(search).strip()
-    days = [day] if day else DAYS
-    lessons = [lesson for lesson in state['lessons'].values() if (not day or lesson['day']==day) and any(g['id'] in lesson['groups'] for g in groups) and (not week or week in lesson['weeks'])
-               and (not search or search.lower() in ' '.join(lesson[key] for key in ('subject','teacher','room','notes')).lower())]
-    indexed=index_cells(lessons)
-    width = LEFT + len(groups)*CW + 24
-    inner = CW-24
+def sheet(state,day=None,week=0,group=None,course=None,search=''):
+    settings=state['settings']
+    groups=[g for g in settings['groups'] if (not group or group==g['id']) and (not course or course==g['course'])]
+    if not groups:raise ValueError('Группа или курс не найдены')
+    if day and day not in DAYS:raise ValueError('Неизвестный день')
+    if week<0 or week>settings['weeks_count']:raise ValueError('Неделя вне семестра')
+    search=require_xml_text(search).strip();days=[day] if day else DAYS
+    selected={g['id'] for g in groups}
+    lessons=[l for l in state['lessons'].values() if (not day or l['day']==day) and selected.intersection(l['groups'])
+        and (not week or week in l['weeks']) and (not search or search.lower() in ' '.join([l['subject'],subject_label(l['subject']),l['teacher'],l['room'],l['notes']]).lower())]
+    indexed=index_cells(lessons);spans,covered=merged_slots(indexed,days,groups,settings['slots_count'])
+    width=LEFT+len(groups)*CW+RIGHT+MARGIN
+    content_right=LEFT+len(groups)*CW
 
-    def block(value,size,bold=False,fill='#172536',available=inner):
-        return [(line,size,bold,fill,line_metrics(line,size,bold)[1],line_metrics(line,size,bold)[0])
-                for line in wrap(value,available-4,size,bold)]
+    def block(value,size=12,available=CW-ROOM-8,bold=False):
+        lines=[]
+        for value in wrap(value,available-2,size,bold):
+            _,top,_,bottom=font(size,bold).getbbox(xml_text(value),anchor='ls')
+            baseline=max(size,-top);height=math.ceil(baseline+max(1,bottom)+1)
+            lines.append((value,size,bold,baseline,height))
+        return lines
+    def size(lines):return sum(line[4] for line in lines)
+    layouts={l['id']:(block(('* ' if l['changed'] else '')+lesson_label(l,settings['weeks_count'])),block(room_label(l),available=ROOM-8)) for l in lessons}
+    heights={key:max(size(value[0]),size(value[1]))+4 for key,value in layouts.items()}
+    row_heights={(d,s):RH for d in days for s in range(1,settings['slots_count']+1)}
+    for (d,s,g),cell in indexed.items():
+        if d not in days or g not in selected or (d,s,g) in covered or (d,s,g) in spans:continue
+        row_heights[d,s]=max(row_heights[d,s],sum(heights[l['id']] for l in cell))
+    for (d,s,g),duration in spans.items():
+        need=heights[indexed[d,s,g][0]['id']]-sum(row_heights[d,i] for i in range(s,s+duration))
+        if need>0:
+            for i in range(s,s+duration):row_heights[d,i]+=math.ceil(need/duration)
 
-    def block_height(lines):
-        return sum(line[4] for line in lines)
-
-    layouts = {}
-    for lesson in lessons:
-        label = lesson['lesson_type']+' · '+week_label(lesson['weeks'],settings['weeks_count'])
-        if lesson['subgroup']:
-            label += ' · '+lesson['subgroup']+' пг'
-        if lesson['duration'] > 1:
-            label += f" · {lesson['slot']}–{lesson['slot']+lesson['duration']-1} пары"
-        details = ' · '.join(v for v in (lesson['room'],lesson['teacher'],
-                         'дист.' if lesson['format']=='дистанционно' else '') if v)
-        lines = block(label,12,fill='#536274')
-        lines += block(lesson['subject'],16,True,'#a12b3e' if lesson['changed'] else '#172536')
-        if details:
-            lines += block(details,14)
-        if lesson['notes']:
-            lines += block(lesson['notes'],12,fill='#536274')
-        layouts[lesson['id']] = (lines,block_height(lines)+24)
-
-    title = block(settings['title'],24,True,'#ffffff',width-88)
-    metadata = block(settings['academic_year']+' учебный год · версия '+settings['version']+
-                     (f' · {week} неделя' if week else ' · все недели'),14,fill='#e1e9f2',available=width-88)
-    filters = [day or 'Вся неделя']
-    if course:
-        filters.append('Курс: '+course)
-    if group:
-        filters.append('Группа: '+groups[0]['name'])
-    if search:
-        filters.append('Поиск: '+search)
-    filter_lines = block(' · '.join(filters),14,fill='#e1e9f2',available=width-88)
-    banner_height = block_height(title+metadata+filter_lines)+32
-    course_lines = [block(g['course'],14,fill='#536274') for g in groups]
-    name_lines = [block(g['name'],16,True,'#ffffff') for g in groups]
-    course_height = max(map(block_height,course_lines))+16
-    name_height = max(map(block_height,name_lines))+16
-    headers_y = 20+banner_height+16
-    top = headers_y+course_height+name_height
-    rows, cursor = [], top
+    title=block(settings['title'].upper()+' '+settings['academic_year']+' УЧЕБНОГО ГОДА',24,width-2*MARGIN-16,True)
+    version=block('версия '+settings['version'],12,width-2*MARGIN-16)
+    filters=[v for v in [day, str(week)+'н' if week else '',course,'Группа: '+groups[0]['name'] if group else '', 'Поиск: '+search if search else ''] if v]
+    filter_lines=block(' · '.join(filters),12,width-2*MARGIN-16) if filters else []
+    banner_height=size(title+version+filter_lines)+12
+    names=[block(g['name'],14,CW-8) for g in groups]
+    group_height=max(map(size,names))+8;header_y=MARGIN+banner_height
+    top=header_y+group_height;cursor=top;rows={}
     for d in days:
         for slot in range(1,settings['slots_count']+1):
-            cells = [indexed.get((d,slot,g['id']),[]) for g in groups]
-            height = max(RH,max((sum(layouts[lesson['id']][1] for lesson in cell) for cell in cells),default=0))
-            rows.append((d,slot,cursor,height,cells))
-            cursor += height
+            rows[d,slot]=(cursor,row_heights[d,slot]);cursor+=row_heights[d,slot]
+    courses=[];i=0
+    while i<len(groups):
+        j=i+1
+        while j<len(groups) and groups[j]['course']==groups[i]['course']:j+=1
+        label=block(groups[i]['course'],14,(j-i)*CW-8)
+        courses.append((i,j,label));i=j
+    course_height=max(size(item[2]) for item in courses)+8
+    footer_y=cursor;legend_y=footer_y+course_height+16
+    legend_width=min(1200,width-2*MARGIN)
+    legend_lines=block('Легенда:',12,legend_width)+[line for value in legend(settings['weeks_count']) for line in block(value,12,legend_width)]
+    color_x=MARGIN+legend_width+32
+    color_y=legend_y
+    if color_x+300>width-MARGIN:color_x=MARGIN;color_y=legend_y+size(legend_lines)+12
+    legend_height=max(size(legend_lines),color_y-legend_y+100)
+    height=legend_y+legend_height+MARGIN
+    out=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="Компактное расписание занятий" font-family="Onest,Arial,sans-serif" font-size="12" fill="#111111"><style>rect{{stroke:#c6c6c6;stroke-width:.7}}.background{{stroke:none}}</style>','<rect class="background" width="100%" height="100%" fill="white"/>']
 
-    # Legend and explanatory text are ordinary flow blocks, including single-group sheets.
-    legend, lx, ly = [], 24, cursor+24
-    for color,label in [(COLORS['vm'],'Кафедра ВМ'),(COLORS['vega'],'Кафедра Веги'),(COLORS['other'],'Другие кафедры')]:
-        item_width = 24+measure(label,16)+20
-        if lx+item_width > width-24 and lx>24:
-            lx,ly = 24,ly+32
-        legend.append((lx,ly,color,label))
-        lx += item_width
-    explanation = block('I — нечётные недели · II — чётные недели · пг — подгруппа · красный текст — изменения',
-                        14,fill='#536274',available=width-48)
-    explanation_y = ly+40
-    height = explanation_y+block_height(explanation)+24
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-label="Расписание занятий">',
-           '<rect width="100%" height="100%" fill="white"/>']
+    def rect(x,y,w,h,fill,stroke='#c6c6c6'):
+        style=f' style="stroke:{stroke}"' if stroke!='#c6c6c6' else ''
+        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"{style}/>')
+    def text(x,y,value,size=12,fill='#111111',bold=False,available=CW-8,center=False):
+        value=xml_text(value);length=min(measure(value,size,bold),max(0,available-2))
+        fit=f' textLength="{length:.3f}" lengthAdjust="spacingAndGlyphs"' if length else ''
+        anchor=' text-anchor="middle"' if center else ''
+        attributes=(f' font-size="{size}"' if size!=12 else '')+(f' fill="{fill}"' if fill!='#111111' else '')+(' font-weight="600"' if bold else '')
+        out.append(f'<text x="{x}" y="{y}"{attributes}{anchor}{fit}>{escape(value)}</text>')
+    def draw(lines,x,y,available,fill='#111111',center=False):
+        for value,point,bold,baseline,line_height in lines:
+            text(x,y+baseline,value,point,fill,bold,available,center);y+=line_height
 
-    def rect(x,y,w,h,fill,stroke='#c9d1da'):
-        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" stroke="{stroke}"/>')
-
-    def text(x,y,value,size=16,fill='#172536',bold=False,available=inner):
-        value = xml_text(value)
-        # SVG fallback fonts must obey the same measured line width as layout.
-        length = min(measure(value,size,bold),available-4)
-        fit = f' textLength="{length:.3f}" lengthAdjust="spacingAndGlyphs"' if length>0 else ''
-        out.append(f'<text x="{x}" y="{y}" font-family="Onest,Arial,sans-serif" font-size="{size}" fill="{fill}" font-weight="{600 if bold else 400}" data-max-width="{available}"{fit}>{escape(value)}</text>')
-
-    def draw(lines,x,y,available=inner):
-        for value,size,bold,fill,line_height,baseline in lines:
-            text(x,y+baseline,value,size,fill,bold,available)
-            y += line_height
-        return y
-
-    rect(24,20,width-48,banner_height,'#13253e','#13253e')
-    draw(title+metadata+filter_lines,44,36,width-88)
+    rect(MARGIN,MARGIN,width-2*MARGIN,banner_height,'#000000','#000000')
+    draw(title+version+filter_lines,width/2,MARGIN+6,width-2*MARGIN-16,'#ffffff',True)
+    rect(MARGIN,header_y,LEFT-MARGIN,group_height,'#595959')
+    rect(content_right,header_y,RIGHT,group_height,'#595959')
     for index,g in enumerate(groups):
-        x = LEFT+index*CW
-        rect(x,headers_y,CW,course_height,'#eaf0f6')
-        draw(course_lines[index],x+12,headers_y+8)
-        rect(x,headers_y+course_height,CW,name_height,'#13253e')
-        draw(name_lines[index],x+12,headers_y+course_height+8)
+        x=LEFT+index*CW;rect(x,header_y,CW,group_height,'#595959')
+        draw(names[index],x+CW/2,header_y+4,CW-8,'#ffffff',True)
     for d in days:
-        day_rows = [row for row in rows if row[0]==d]
-        start = day_rows[0][2]
-        rect(24,start,54,sum(row[3] for row in day_rows),'#eaf0f6')
-        text(32,start+30,['ПН','ВТ','СР','ЧТ','ПТ','СБ'][DAYS.index(d)],16,'#13253e',True,38)
-        for _,slot,y,row_height,cells in day_rows:
-            rect(78,y,LEFT-78,row_height,'#f4f7fa')
-            text(92,y+28,str(slot),20,'#526174',True,30)
-            if settings['slot_times'][slot-1]:
-                start_time,end_time = settings['slot_times'][slot-1].split('-')
-                text(80,y+54,start_time,12,available=46)
-                text(80,y+72,end_time,12,available=46)
-            for gi,cell in enumerate(cells):
-                x = LEFT+gi*CW
-                rect(x,y,CW,row_height,'#ffffff')
-                cy = y
+        start=rows[d,1][0];day_height=sum(row_heights[d,s] for s in range(1,settings['slots_count']+1))
+        rect(MARGIN,start,32,day_height,'#595959');rect(content_right+16,start,32,day_height,'#595959')
+        for x in (MARGIN+16,content_right+32):text(x,start+day_height/2+4,['ПН','ВТ','СР','ЧТ','ПТ','СБ'][DAYS.index(d)],12,'#ffffff',available=28,center=True)
+        for slot in range(1,settings['slots_count']+1):
+            y,rh=rows[d,slot]
+            for x in (48,content_right):
+                rect(x,y,16,rh,'#ededed');text(x+8,y+rh/2+4,str(slot),12,available=14,center=True)
+            for gi in range(len(groups)):rect(LEFT+gi*CW,y,CW,rh,'#ffffff')
+    # Draw cards after the whole grid so later rows cannot paint over merged blocks.
+    for d in days:
+        for slot in range(1,settings['slots_count']+1):
+            y,rh=rows[d,slot]
+            for gi,g in enumerate(groups):
+                key=(d,slot,g['id']);cell=indexed.get(key,[])
+                if key in covered or not cell:continue
+                duration=spans.get(key,1);cell_height=sum(row_heights[d,s] for s in range(slot,slot+duration))
+                total=sum(heights[l['id']] for l in cell);cy=y;x=LEFT+gi*CW
                 for lesson in cell:
-                    lines,card_height = layouts[lesson['id']]
-                    out.append(f'<g data-card="{escape(xml_text(lesson["id"]))}" data-x="{x}" data-y="{cy}" data-width="{CW}" data-height="{card_height}">')
-                    rect(x,cy,CW,card_height,COLORS[lesson['department']])
-                    draw(lines,x+12,cy+12)
-                    out.append('</g>')
-                    cy += card_height
-        out.append(f'<path d="M24 {start} H{width-24}" stroke="#74869a" stroke-width="3"/>')
-    for x,y,color,label in legend:
-        rect(x,y,16,16,color)
-        text(x+24,y+16,label,available=width-24-(x+24))
-    draw(explanation,24,explanation_y,width-48)
-    out.append('</svg>')
-    return ''.join(out)
+                    card_height=cell_height*heights[lesson['id']]/total
+                    label,room=layouts[lesson['id']];color='#c90000' if lesson['changed'] else '#111111'
+                    out.append(f'<g data-card="{escape(xml_text(lesson["id"]))}" data-x="{x}" data-y="{cy}" data-width="{CW}" data-height="{card_height}" data-duration="{duration}">')
+                    details=' · '.join(filter(None,[lesson['subject'],lesson['teacher'],lesson['room'],lesson['notes'], 'Изменено' if lesson['changed'] else '']))
+                    out.append('<title>'+escape(xml_text(details))+'</title>')
+                    rect(x,cy,CW,card_height,background(lesson))
+                    block_cell=lesson['lesson_type']=='блок' and not room_label(lesson)
+                    if not block_cell:out.append(f'<path d="M{x+CW-ROOM} {cy} v{card_height}" stroke="#bbbbbb" stroke-width="0.6"/>')
+                    draw(label,x+CW/2 if block_cell else x+4,cy+(card_height-size(label))/2,CW-8 if block_cell else CW-ROOM-8,color,block_cell)
+                    draw(room,x+CW-ROOM+4,cy+(card_height-size(room))/2,ROOM-8,color)
+                    out.append('</g>');cy+=card_height
+    for d in days:
+        y=rows[d,1][0];out.append(f'<path d="M{MARGIN} {y} H{width-MARGIN}" stroke="#333333" stroke-width="1.5"/>')
+    rect(MARGIN,footer_y,LEFT-MARGIN,course_height,'#595959');rect(content_right,footer_y,RIGHT,course_height,'#595959')
+    for first,last,label in courses:
+        x=LEFT+first*CW;cw=(last-first)*CW
+        rect(x,footer_y,cw,course_height,'#595959');draw(label,x+cw/2,footer_y+4,cw-8,'#ffffff',True)
+        out.append(f'<path d="M{x} {header_y} V{footer_y+course_height}" stroke="#555555" stroke-width="1.5"/>')
+    draw(legend_lines,MARGIN,legend_y,legend_width)
+    for n,(color,label) in enumerate([(COLORS['vega'],'Ведёт кафедра Веги'),(COLORS['vm'],'Ведёт кафедра ВМ'),(COLORS['other'],'Ведут другие кафедры'),('#ffffff','* Изменения')]):
+        cw=min(300,width-2*MARGIN);rect(color_x,color_y+n*24,cw,24,color)
+        text(color_x+4,color_y+n*24+16,label,12,'#c90000' if n==3 else '#111111',available=cw-8)
+    out.append('</svg>');return ''.join(out)

@@ -35,7 +35,7 @@ class MemoryBoard:
 
     def prepare(self, sheets):
         self.calls.append('prepare')
-        assert len(sheets) == 6
+        assert len(sheets) == 1
         return {'artifact_names':[sheet.svg for sheet in sheets]}
 
     def create(self, plan):
