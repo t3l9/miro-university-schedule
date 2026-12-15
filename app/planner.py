@@ -21,6 +21,7 @@ FILE = Path(os.getenv('PLANNER_STORAGE_FILE', str(BASE_DIR / 'planner-storage.js
 
 # The canonical UTF-8 export is the shared budget for every draft mutation.
 MAX_LESSONS = 1000
+MAX_LESSONS_PER_CELL = 2
 MAX_DOCUMENT_BYTES = 2_000_000
 Subgroup = Literal['', '1', '2', '3', '4', '5', '6', '7', '8',
                    '1*', '2*', '3*', '4*', '5*', '6*', '7*', '8*']
@@ -49,6 +50,7 @@ class Settings(ExportTextModel):
     groups: list[Group] = Field(min_length=1, max_length=30)
     slots_count: int = Field(default=7, ge=1, le=12)
     resources: resource_identity.ResourceCatalog = Field(default_factory=resource_identity.ResourceCatalog)
+    templates: list[resource_identity.LessonTemplate] = Field(default_factory=list, max_length=1000)
     slot_times: list[str] = Field(default_factory=lambda: [''] * 7, max_length=12)
 
     @model_validator(mode='after')
@@ -57,6 +59,8 @@ class Settings(ExportTextModel):
             raise ValueError('ID групп должны быть уникальными')
         if len({g.name.casefold() for g in self.groups}) != len(self.groups):
             raise ValueError('Названия групп должны быть уникальными')
+        if len({t.id for t in self.templates}) != len(self.templates):
+            raise ValueError('ID шаблонов занятий должны быть уникальными')
         if len(self.slot_times) != self.slots_count:
             raise ValueError('Укажите время (или пустую строку) для каждой пары')
         for value in self.slot_times:
@@ -173,7 +177,10 @@ def _check_revision(state, expected):
 
 
 def _document(state):
-    return {'schema_version': 2, 'settings': state['settings'],
+    settings = deepcopy(state['settings'])
+    if not settings.get('templates'):
+        settings.pop('templates', None)
+    return {'schema_version': 2, 'settings': settings,
             'lessons': [{k: v for k, v in lesson.items() if k != 'id'}
                         for lesson in state['lessons'].values()]}
 
@@ -184,6 +191,8 @@ def serialize_document(document):
     document=deepcopy(document)
     if not any(document['settings'].get('resources',{}).values()):
         document['settings'].pop('resources',None)
+    if not document['settings'].get('templates'):
+        document['settings'].pop('templates',None)
     for lesson in document['lessons']:
         for field in ('teacher_id','room_id'):
             if lesson.get(field) is None:lesson.pop(field,None)
@@ -195,7 +204,7 @@ def _validate_document_limits(state):
         raise ValueError(f'В расписании может быть не более {MAX_LESSONS} занятий.')
     if len(serialize_document(_document(state))) > MAX_DOCUMENT_BYTES:
         raise ValueError('Расписание превышает 2 МБ в формате резервной копии. '
-                         'Сократите примечания или объём расписания.')
+                         'Сократите примечания или объем расписания.')
 
 
 def _commit(state, reason='change'):
@@ -245,6 +254,25 @@ def conflicts_for(lesson, state, exclude_id=None):
         if reasons:
             result.append({'lesson_id': other['id'], 'subject': other['subject'], 'weeks': weeks,
                            'day': other['day'], 'slot': other['slot'], 'reasons': reasons})
+    group_names = {g['id']: g['name'] for g in state['settings']['groups']}
+    for slot in range(lesson['slot'], lesson['slot'] + lesson['duration']):
+        for group in lesson['groups']:
+            occupying = [
+                other for other in state['lessons'].values()
+                if other['id'] != exclude_id
+                and other['day'] == lesson['day']
+                and other['slot'] <= slot < other['slot'] + other['duration']
+                and group in other['groups']
+            ]
+            if len(occupying) >= MAX_LESSONS_PER_CELL:
+                result.append({
+                    'lesson_id': occupying[0]['id'],
+                    'subject': ', '.join(o['subject'] for o in occupying),
+                    'weeks': sorted({w for o in occupying for w in o['weeks']}),
+                    'day': lesson['day'],
+                    'slot': slot,
+                    'reasons': [f'Группа: {group_names.get(group, group)} (не более {MAX_LESSONS_PER_CELL} занятий в ячейке)'],
+                })
     return result
 
 
@@ -301,6 +329,9 @@ def update_settings(settings, expected=None):
         data = settings.model_dump()
         if 'resources' not in settings.model_fields_set:
             data['resources']=state['settings']['resources']
+        if 'templates' not in settings.model_fields_set:
+            data['templates']=state['settings'].get('templates',[])
+        data['templates']=resource_identity.sync_templates_with_catalog(data['templates'],data['resources'])
         candidate={**state,'settings':data,'lessons':{key:resource_identity.bind(lesson,data['resources'],refresh_names=True) for key,lesson in state['lessons'].items()}}
         validate_restorable(candidate)
         for lesson in state['lessons'].values():
@@ -325,7 +356,7 @@ def import_document(document, expected=None):
             _validate_lesson(lesson, candidate['settings'])
             conflicts = conflicts_for(lesson, candidate)
             if conflicts:
-                raise ConflictError('Импорт отменён: в файле есть пересечения.', conflicts)
+                raise ConflictError('Импорт отменен: в файле есть пересечения.', conflicts)
             lesson['id'] = uuid.uuid4().hex
             candidate['lessons'][lesson['id']] = lesson
         _commit(candidate, 'import')
@@ -350,6 +381,7 @@ class PublicationState(BaseModel):
     published_revision: int | None = Field(default=None,ge=0)
     published_at: str | None = None
     published_layout: str | None = None
+    access_key: str | None = None
     error: str | None = None
     error_id: str | None = None
 
@@ -393,7 +425,11 @@ def validate_state(state):
     for key,lesson in model.lessons.items():
         if lesson.model_dump() != state['lessons'][key]:
             raise ValueError('Неканоническое занятие в хранилище')
-    if model.settings.model_dump() != state['settings']:
+    dumped_settings = model.settings.model_dump()
+    stored_settings = state['settings']
+    if 'templates' not in stored_settings and not dumped_settings['templates']:
+        dumped_settings = {k: v for k, v in dumped_settings.items() if k != 'templates'}
+    if dumped_settings != stored_settings:
         raise ValueError('Неканонические настройки в хранилище')
 
 
@@ -481,6 +517,15 @@ def update_resources(catalog,expected=None):
         state=load()
         _check_revision(state,expected)
         settings=Settings(**{**state['settings'],'resources':catalog.model_dump()})
+        return update_settings(settings,expected=expected)
+
+
+def update_templates(templates,expected=None):
+    with transaction():
+        state=load()
+        _check_revision(state,expected)
+        synced=resource_identity.sync_templates_with_catalog([t.model_dump() for t in templates],state['settings']['resources'])
+        settings=Settings(**{**state['settings'],'templates':synced})
         return update_settings(settings,expected=expected)
 
 

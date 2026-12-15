@@ -73,7 +73,7 @@ def _escape(text):
 
 
 def _card_content(lesson):
-    week = {WEEK_BOTH: "Каждую неделю", WEEK_ODD: "I · нечётная", WEEK_EVEN: "II · чётная"}[lesson["week"]]
+    week = {WEEK_BOTH: "Каждую неделю", WEEK_ODD: "I · нечетная", WEEK_EVEN: "II · четная"}[lesson["week"]]
     return (f"**{lesson['lesson_type'].upper()} · {week}**\n\n"
             f"### {_escape(lesson['subject'])}\n\n"
             f"{FORMAT_ICONS[lesson['format']]} {lesson['format']} · {_escape(lesson['room'])}\n\n"
@@ -99,7 +99,7 @@ def _grid_plan(title):
                      "body": {"points": points, "color": color}})
 
     text(f"# {_escape(title)}", GRID_X, 100, 1600)
-    text("Понедельник — суббота · 7 пар\nI — нечётная: сверху · II — чётная: снизу",
+    text("Понедельник - суббота · 7 пар\nI - нечетная: сверху · II - четная: снизу",
          GRID_X, 180, 1600, "gray")
     for index, day in enumerate(DAYS):
         x, _ = _cell_origin(day, TIME_SLOTS[0])
@@ -108,7 +108,7 @@ def _grid_plan(title):
     for slot in TIME_SLOTS:
         _, y = _cell_origin(DAYS[0], slot)
         start, end = slot.split("-")
-        times[slot] = text(f"**{start}**\n— {end}", GRID_X, y + CARD_PADDING, 170, "gray")
+        times[slot] = text(f"**{start}**\n- {end}", GRID_X, y + CARD_PADDING, 170, "gray")
     right = GRID_X + TIME_COL_WIDTH + len(DAYS) * (CARD_WIDTH + COL_GAP)
     bottom = GRID_Y + len(TIME_SLOTS) * (CARD_HEIGHT + ROW_GAP)
     for row in range(len(TIME_SLOTS) + 1):
@@ -325,7 +325,7 @@ def sync_from_board(preview=False, detect_week=False):
         if not state['initialized']:
             return {'preview':False,'applied':True,'moved':[],'conflicts':[],
                     'missing_on_board':[],'outside_grid':[],'lessons':list(state['lessons'].values()),
-                    'message':'Незавершённая операция подтверждена.'}
+                    'message':'Незавершенная операция подтверждена.'}
     day_x = {day: by_id.get(state["header_ids"][day], {}).get("x", _card_position(day, TIME_SLOTS[0], WEEK_BOTH)[0]) for day in DAYS}
     slot_y = {slot: by_id.get(state["time_label_ids"][slot], {}).get("y", _card_position(DAYS[0], slot, WEEK_BOTH)[1]) for slot in TIME_SLOTS}
     proposals, moved, missing, outside = {}, [], [], []
@@ -381,10 +381,10 @@ def restore_board():
     state = _adopt_pending(_state())
     if state.get('pending_operation'):
         if state['pending_operation']['kind'] == 'clear':
-            raise operations.PendingOperationError('Для незавершённой очистки выберите явное завершение или отмену через /api/board/operations.')
+            raise operations.PendingOperationError('Для незавершенной очистки выберите явное завершение или отмену через /api/board/operations.')
         state = operations.drive(state,state['pending_operation']['id'],state['pending_operation']['goal'])
     if not state['grid_items']:
-        raise LookupError('Нет сохранённой сетки для восстановления')
+        raise LookupError('Нет сохраненной сетки для восстановления')
     snapshot = canvas.snapshot()
     if snapshot.get('mode','draw') != 'draw':
         raise ValueError('Для восстановления нужна доска в режиме draw')

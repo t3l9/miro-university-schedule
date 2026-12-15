@@ -155,3 +155,17 @@ class PeriodTests(unittest.TestCase):
         for path in ('/api/planner/periods','/api/planner/versions'):
             self.assertIn('requestBody', schema['paths'][path]['post'])
             self.assertIn('$ref', schema['paths'][path]['post']['responses']['201']['content']['application/json']['schema'])
+
+    def test_delete_version_updates_active_label_and_rejects_missing(self):
+        v1 = self.post('versions', {'name': 'Версия 2'}).json()['workspace']['versions'][0]['id']
+        v2 = self.post('versions', {'name': 'Версия 3'}).json()['workspace']['versions'][0]['id']
+        deleted = self.client.delete('/api/planner/versions/' + v2, headers={'If-Match': str(self.view()['revision'])})
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertEqual([v['name'] for v in deleted.json()['workspace']['versions']], ['Версия 2'])
+        self.assertEqual(deleted.json()['settings']['version'], 'Версия 2')
+        missing = self.client.delete('/api/planner/versions/' + v2, headers={'If-Match': str(self.view()['revision'])})
+        self.assertEqual(missing.status_code, 404)
+        deleted_last = self.client.delete('/api/planner/versions/' + v1, headers={'If-Match': str(self.view()['revision'])})
+        self.assertEqual(deleted_last.status_code, 200, deleted_last.text)
+        self.assertEqual(deleted_last.json()['workspace']['versions'], [])
+        self.assertEqual(deleted_last.json()['settings']['version'], '1')

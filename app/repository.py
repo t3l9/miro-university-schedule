@@ -77,11 +77,11 @@ class StateRepository:
                         connection.execute(f'ALTER TABLE publication_jobs ADD COLUMN {name} TEXT')
                 row = connection.execute('SELECT value,previous FROM state WHERE id=1').fetchone()
                 if row is None and 'state' in tables:
-                    raise RuntimeError('Строка состояния отсутствует; повторный импорт или сброс запрещён.')
+                    raise RuntimeError('Строка состояния отсутствует; повторный импорт или сброс запрещен.')
                 try:
                     value = json.loads(row['value']) if row else loader(self.source)
                 except (ValueError,TypeError) as exc:
-                    raise RuntimeError('Повреждено состояние; автоматический сброс запрещён.') from exc
+                    raise RuntimeError('Повреждено состояние; автоматический сброс запрещен.') from exc
                 current = self._checked(value,migrate=True)
                 if row:
                     connection.execute('UPDATE state SET value=? WHERE id=1',(json.dumps(current,ensure_ascii=False),))
@@ -124,7 +124,7 @@ class StateRepository:
                     connection.execute('INSERT INTO schedule_workspace VALUES(1,?)',(identifier,))
                 if 'settings' in current and not connection.execute('''SELECT 1 FROM schedule_workspace w
                     JOIN schedule_periods p ON p.id=w.active_period_id WHERE w.id=1''').fetchone():
-                    raise RuntimeError('Активный учебный период повреждён; данные не сброшены.')
+                    raise RuntimeError('Активный учебный период поврежден; данные не сброшены.')
                 connection.execute('PRAGMA user_version=4')
                 connection.commit()
             except BaseException:
@@ -174,14 +174,14 @@ class StateRepository:
         try:
             row = connection.execute('SELECT previous,value FROM state WHERE id=1').fetchone()
             if row is None:
-                raise RuntimeError('В БД отсутствует состояние; автоматический сброс запрещён.')
+                raise RuntimeError('В БД отсутствует состояние; автоматический сброс запрещен.')
             raw = row['previous' if previous else 'value']
             if raw is None:
                 return None
             try:
                 return self._checked(json.loads(raw))
             except ValueError as exc:
-                raise RuntimeError('Повреждён JSON в SQLite; автоматический сброс запрещён.') from exc
+                raise RuntimeError('Поврежден JSON в SQLite; автоматический сброс запрещен.') from exc
         finally:
             if own:
                 connection.close()
@@ -251,7 +251,7 @@ class StateRepository:
                     raise ValueError('Ревизия снимка не совпадает с ключом истории')
                 return document
             except (ValueError,TypeError) as exc:
-                raise RuntimeError('Повреждён снимок истории; восстановление отменено.') from exc
+                raise RuntimeError('Поврежден снимок истории; восстановление отменено.') from exc
         finally:
             if own:
                 connection.close()
@@ -328,7 +328,7 @@ class PublicationRepository:
                 detail.update(job_id=row['id'],revision=snapshot.get('revision') if isinstance(snapshot,dict) and type(snapshot.get('revision')) is int else None,
                     request_id=context.get('request_id') if isinstance(context,dict) and isinstance(context.get('request_id'),str) else None)
                 obs.event('publication_corrupt',level=40,**detail)
-                error = 'Повреждено сохранённое задание публикации; внешняя запись не выполнялась.'
+                error = 'Повреждено сохраненное задание публикации; внешняя запись не выполнялась.'
                 connection.execute("UPDATE publication_jobs SET stage='error',error=?,diagnostic=?,lease_until=0 WHERE id=?",(error,json.dumps(detail),row['id']))
                 state = self._state_store.read()
                 if (state.get('publication') or {}).get('job_id') == row['id']:
@@ -363,7 +363,8 @@ class PublicationRepository:
                     image_ids=list(board.image_ids),completed=len(board.image_ids),total=len(board.image_ids),
                     published_layout=job.snapshot.get('layout_version'),
                     published_revision=job.snapshot['revision'],
-                    published_at=datetime.now(timezone.utc).isoformat())
+                    published_at=datetime.now(timezone.utc).isoformat(),
+                    access_key=board.access_key)
             state['publication'] = pub
             self._state_store.write(state)
             obs.event('publication_transition',phase=stage)

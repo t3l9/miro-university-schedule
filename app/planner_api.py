@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from . import planner
 from . import planner_contracts as models
 from .planner_http import PlannerRoute, revision, error_response
-from .resources import ResourceCatalog
+from .resources import LessonTemplate, ResourceCatalog
 from .assets import Assets
 
 ERRORS={status:{'model':models.ApiError,'description':description} for status,description in {
@@ -138,6 +138,11 @@ def update_catalog(body:ResourceCatalog,response:Response,if_match:RequiredMatch
     data=planner.update_resources(body,expected=revision(if_match));etag(response,data['revision']);return data
 
 
+@router.put('/api/planner/templates',tags=['Resources'],response_model=models.PlannerView)
+def update_templates(body:list[LessonTemplate],response:Response,if_match:RequiredMatch):
+    data=planner.update_templates(body,expected=revision(if_match));etag(response,data['revision']);return data
+
+
 @router.get('/api/planner/publications/{job_id}/diagnostic',tags=['Planner'],response_model=models.PublicationDiagnostic)
 def publication_diagnostic(job_id:str):return planner.publication_diagnostic(job_id)
 
@@ -163,3 +168,8 @@ def save_version(body:planner_periods.NewVersion,response:Response,if_match:Requ
 @router.post('/api/planner/versions/{version_id}/restore',tags=['Periods'],response_model=models.PlannerView)
 def restore_version(version_id:str,response:Response,if_match:RequiredMatch):
     data=planner_periods.restore_version(version_id,revision(if_match));etag(response,data['revision']);return data
+
+
+@router.delete('/api/planner/versions/{version_id}',tags=['Periods'],response_model=models.PlannerView)
+def delete_version(version_id:str,response:Response,if_match:RequiredMatch):
+    data=planner_periods.delete_version(version_id,revision(if_match));etag(response,data['revision']);return data

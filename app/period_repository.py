@@ -70,3 +70,13 @@ class PeriodRepository:
             if row is None:
                 raise LookupError('Версия этого учебного периода не найдена')
             return json.loads(row[0])
+
+    def delete_version(self, identifier):
+        with self.store.transaction() as connection:
+            period_id = self.active_id(connection)
+            row = connection.execute('SELECT name FROM schedule_versions WHERE id=? AND period_id=?',
+                                     (identifier, period_id)).fetchone()
+            if row is None:
+                raise LookupError('Версия этого учебного периода не найдена')
+            connection.execute('DELETE FROM schedule_versions WHERE id=? AND period_id=?', (identifier, period_id))
+            return row[0]

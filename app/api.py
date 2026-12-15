@@ -2,9 +2,9 @@
 FastAPI REST API для расписания.
 
 Swagger UI (как у FastAPI by default):
-  http://localhost:5001/docs      — Swagger UI
-  http://localhost:5001/redoc     — ReDoc (альтернативный вид)
-  http://localhost:5001/openapi.json — сырая OpenAPI 3.1 спека
+  http://localhost:5001/docs      - Swagger UI
+  http://localhost:5001/redoc     - ReDoc (альтернативный вид)
+  http://localhost:5001/openapi.json - сырая OpenAPI 3.1 спека
 
 Документация генерируется автоматически из:
   - Pydantic-моделей (схемы запроса/ответа)
@@ -28,7 +28,7 @@ from .cnvs_client import CnvsError
 
 
 # ============================================================
-# Enum'ы — превращаются в dropdown'ы в Swagger UI
+# Enum'ы - превращаются в dropdown'ы в Swagger UI
 # ============================================================
 
 # Динамически собираем Enum'ы из config.py, чтобы не дублировать значения.
@@ -43,7 +43,7 @@ LessonTypeEnum = Enum(
 FormatEnum = Enum("FormatEnum", {f: f for f in FORMAT_ICONS}, type=str)
 WeekEnum = Enum(
     "WeekEnum",
-    {w.replace("ё", "е"): w for w in WEEKS},  # ключи enum без «ё» — значения остаются с «ё»
+    {w.replace("е", "е"): w for w in WEEKS},  # ключи enum без «е» - значения остаются с «е»
     type=str,
 )
 
@@ -58,7 +58,7 @@ class LessonCreate(BaseModel):
     slot: SlotEnum = Field(..., description="Временной слот пары")
     subject: str = Field(..., min_length=1, max_length=200,
                          examples=["Математический анализ"])
-    lesson_type: LessonTypeEnum = Field(..., description="Тип занятия — определяет цвет текста карточки")
+    lesson_type: LessonTypeEnum = Field(..., description="Тип занятия - определяет цвет текста карточки")
     format: FormatEnum = Field(..., description="Формат проведения")
     teacher: str = Field(..., min_length=1, max_length=200, examples=["Иванов И.И."])
     room: str = Field(
@@ -67,7 +67,7 @@ class LessonCreate(BaseModel):
     )
     week: WeekEnum = Field(
         WeekEnum(WEEK_BOTH),
-        description="Чётность недели: 'обе' (на всю ячейку), 'нечётная' (числитель, верх), 'чётная' (знаменатель, низ)",
+        description="Четность недели: 'обе' (на всю ячейку), 'нечетная' (числитель, верх), 'четная' (знаменатель, низ)",
     )
 
     model_config = {
@@ -80,7 +80,7 @@ class LessonCreate(BaseModel):
                 "format": "очно",
                 "teacher": "Иванов И.И.",
                 "room": "414",
-                "week": "нечётная",
+                "week": "нечетная",
             }
         }
     }
@@ -96,11 +96,11 @@ class LessonPatch(BaseModel):
 
 
 class MoveRequest(BaseModel):
-    """Перенос пары в другую ячейку сетки и/или смена чётности недели."""
+    """Перенос пары в другую ячейку сетки и/или смена четности недели."""
     day: DayEnum
     slot: SlotEnum
     week: Optional[WeekEnum] = Field(
-        None, description="Новая чётность недели. Если не указана — сохраняется текущая.")
+        None, description="Новая четность недели. Если не указана - сохраняется текущая.")
 
 
 class Lesson(BaseModel):
@@ -146,10 +146,10 @@ class MetaResponse(BaseModel):
 
 
 class ScheduleCell(BaseModel):
-    """Содержимое одной ячейки (день × слот) в разрезе чётности недели."""
+    """Содержимое одной ячейки (день × слот) в разрезе четности недели."""
     обе: Optional[Lesson] = None
-    нечётная: Optional[Lesson] = None
-    чётная: Optional[Lesson] = None
+    нечетная: Optional[Lesson] = None
+    четная: Optional[Lesson] = None
 
 
 class ScheduleRow(BaseModel):
@@ -222,7 +222,7 @@ app = FastAPI(
     description=(
         "REST API для управления расписанием университета на доске cnvs.app.\n\n"
         "**Как пользоваться:**\n"
-        "1. Вызови `POST /api/board/init` — на доске появится сетка.\n"
+        "1. Вызови `POST /api/board/init` - на доске появится сетка.\n"
         "2. Добавляй пары через `POST /api/lessons`.\n"
         "3. Редактируй через `PATCH /api/lessons/{id}`, "
         "переноси через `POST /api/lessons/{id}/move`."
@@ -265,7 +265,7 @@ async def _unhandled_exception_handler(_, exc: Exception):
         status_code=500,
         content={
             "error": "Внутренняя ошибка сервиса",
-            "hint": "Полный traceback — в логах uvicorn",
+            "hint": "Полный traceback - в логах uvicorn",
         },
     )
 
@@ -328,13 +328,13 @@ def board_clear(
     "/api/schedule",
     response_model=ScheduleResponse,
     tags=["Board"],
-    summary="Расписание сеткой (дни × слоты × чётность) из локального хранилища",
+    summary="Расписание сеткой (дни × слоты × четность) из локального хранилища",
 )
 def schedule_grid():
     """
-    Готовая к отображению сетка: строки — слоты, столбцы — дни, в каждой
-    ячейке три ячейки чётности (обе / нечётная / чётная).
-    Берётся из storage и НЕ ходит в cnvs.app.
+    Готовая к отображению сетка: строки - слоты, столбцы - дни, в каждой
+    ячейке три ячейки четности (обе / нечетная / четная).
+    Берется из storage и НЕ ходит в cnvs.app.
     """
     return schedule.get_schedule_grid()
 
@@ -352,15 +352,15 @@ def board_sync(
         description="Только показать, что считалось, не записывая изменения в storage"),
     detect_week: bool = Query(
         False,
-        description="Пытаться определить чётность недели по верх/низ половине ячейки"),
+        description="Пытаться определить четность недели по верх/низ половине ячейки"),
 ):
     """
     Считывает фактические позиции карточек на доске и сопоставляет каждую
     ближайшей ячейке (день × слот), затем обновляет локальное хранилище.
     Используется, когда расписание правили вручную прямо в cnvs.app.
 
-    - `preview=true` — сухой прогон: вернёт, что увидели, ничего не меняя.
-    - `detect_week=true` — заодно пробует определить числитель/знаменатель.
+    - `preview=true` - сухой прогон: вернет, что увидели, ничего не меняя.
+    - `detect_week=true` - заодно пробует определить числитель/знаменатель.
 
     Карточки на доске не двигаются (остаются на своих местах);
     При конфликтах изменения не записываются. Текст карточек не импортируется.
@@ -380,7 +380,7 @@ def board_sync(
 )
 def lessons_list(
     day: Optional[DayEnum] = Query(None, description="Фильтр по дню"),
-    week: Optional[WeekEnum] = Query(None, description="Фильтр по чётности недели"),
+    week: Optional[WeekEnum] = Query(None, description="Фильтр по четности недели"),
 ):
     return schedule.list_lessons(
         day=day.value if day else None,
@@ -427,7 +427,7 @@ def lessons_get(lesson_id: str = Path(..., description="ID пары")):
     },
 )
 def lessons_patch(lesson_id: str, body: LessonPatch):
-    # exclude_unset=True — отправляем в логику только реально переданные поля,
+    # exclude_unset=True - отправляем в логику только реально переданные поля,
     # это превращает PATCH в честный частичный апдейт.
     patch = body.model_dump(mode="json", exclude_unset=True)
     return schedule.update_lesson(lesson_id, patch)
@@ -491,7 +491,7 @@ async def _pending_weekly_operation(_, exc):
     return JSONResponse(status_code=409,content={'error':str(exc),'operation':schedule.operation_status()})
 
 
-@app.get('/api/board/operation', tags=['Board'], summary='Незавершённая недельная операция')
+@app.get('/api/board/operation', tags=['Board'], summary='Незавершенная недельная операция')
 def board_operation():
     return schedule.operation_status()
 

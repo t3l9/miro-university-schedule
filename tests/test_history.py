@@ -85,7 +85,7 @@ class HistoryTests(unittest.TestCase):
         self.create()
         before = planner.load()
         changed = deepcopy(before)
-        next(iter(changed['lessons'].values()))['subject'] = 'Неучтённая правка'
+        next(iter(changed['lessons'].values()))['subject'] = 'Неучтенная правка'
         with self.assertRaises(ValueError):
             planner.save(changed)
         self.assertEqual(planner.load(),before)

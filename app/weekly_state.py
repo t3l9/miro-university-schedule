@@ -62,7 +62,7 @@ class WeeklyAcademic(BaseModel):
         for index,a in enumerate(lessons):
             for b in lessons[index+1:]:
                 if a.day == b.day and a.slot == b.slot and weeks_conflict(a.week,b.week):
-                    raise ValueError('Пересечение подтверждённых недельных занятий')
+                    raise ValueError('Пересечение подтвержденных недельных занятий')
         if self.lessons and not self.initialized:
             raise ValueError('Занятия существуют без инициализированной сетки')
         if self.initialized and (not self.board_id or not self.layout_id
@@ -133,7 +133,7 @@ def validate(state):
     if model.pending_operation:
         operation = model.pending_operation
         if operation.before.model_dump() != project(state):
-            raise ValueError('Исходное состояние журнала не совпадает с подтверждённым')
+            raise ValueError('Исходное состояние журнала не совпадает с подтвержденным')
         for item in operation.steps:
             for body in (item.before,item.after):
                 if body is not None and remote_body(item.kind,body) != body:

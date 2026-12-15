@@ -41,12 +41,12 @@ TIME_SLOTS = [
     "09:00-10:30", "10:40-12:10", "12:40-14:10", "14:20-15:50",
     "16:20-17:50", "18:00-19:30", "19:40-21:10",
 ]
-WEEK_BOTH, WEEK_ODD, WEEK_EVEN = "обе", "нечётная", "чётная"
+WEEK_BOTH, WEEK_ODD, WEEK_EVEN = "обе", "нечетная", "четная"
 WEEKS = [WEEK_BOTH, WEEK_ODD, WEEK_EVEN]
 WEEK_LABELS = {
     WEEK_BOTH: "Каждую неделю",
-    WEEK_ODD: "I · нечётная (числитель)",
-    WEEK_EVEN: "II · чётная (знаменатель)",
+    WEEK_ODD: "I · нечетная (числитель)",
+    WEEK_EVEN: "II · четная (знаменатель)",
 }
 COLORS_BY_TYPE = {
     "лекция": {"color": "blue"},

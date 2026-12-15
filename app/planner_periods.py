@@ -91,3 +91,16 @@ def restore_version(identifier, expected):
         repository().add_version('Автокопия · ' + uuid.uuid4().hex[:12], planner.academic_projection(state))
         planner._commit(candidate, 'version:restore')
         return planner.view()
+
+
+def delete_version(identifier, expected):
+    with planner.transaction():
+        state = planner.load()
+        planner._check_revision(state, expected)
+        _idle(state)
+        deleted_name = repository().delete_version(identifier)
+        if state['settings']['version'] == deleted_name:
+            remaining = [v for v in repository().workspace()['versions'] if not v['name'].startswith('Автокопия')]
+            state['settings']['version'] = remaining[0]['name'] if remaining else '1'
+        planner._commit(state, 'version:delete')
+        return planner.view()

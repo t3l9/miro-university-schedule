@@ -18,10 +18,10 @@ def recover(database, revision, output):
             raise ValueError('SQLite повреждена физически; используйте полную резервную копию БД.')
         version = connection.execute('PRAGMA user_version').fetchone()[0]
         if version not in (1,2,3,4):
-            raise ValueError('Неподдерживаемая версия SQLite или история ещё не создана.')
+            raise ValueError('Неподдерживаемая версия SQLite или история еще не создана.')
         row = connection.execute('SELECT document FROM academic_history WHERE revision=?',(revision,)).fetchone()
         if row is None:
-            raise LookupError('Ревизия отсутствует в сохранённой истории.')
+            raise LookupError('Ревизия отсутствует в сохраненной истории.')
         state = json.loads(row[0])
     if state.get('revision') != revision:
         raise ValueError('Ревизия снимка не совпадает с ключом истории.')

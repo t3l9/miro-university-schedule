@@ -320,10 +320,82 @@ main{margin-left:var(--sidebar-width);width:calc(100% - var(--sidebar-width));he
 .period-picker,.version-picker{display:flex;align-items:end;gap:8px;min-width:0;flex-wrap:wrap}
 .period-toolbar label{font-size:14px;min-width:0}.period-toolbar select{font-size:14px;min-width:200px;min-height:44px;padding:8px 32px 8px 12px}
 .period-toolbar .button{font-size:14px;min-height:44px;padding:8px 12px}
-.workspace-dialog{width:480px;max-width:calc(100vw - 24px);max-height:90dvh;border-radius:12px}.workspace-dialog form{max-height:90dvh}.workspace-dialog .drawer-footer{justify-content:flex-end}
+.workspace-dialog{width:480px;max-width:calc(100vw - 24px);max-height:90dvh;border-radius:12px}.workspace-dialog form,.publish-dialog-content{display:flex;flex-direction:column;max-height:90dvh}.workspace-dialog .drawer-footer{justify-content:flex-end}
+#publish-dialog .drawer-footer{justify-content:space-between}#publish-dialog a.button{text-decoration:none}
+.copy-row{display:flex;gap:8px;align-items:stretch;margin-top:8px}.copy-row input{flex:1;min-width:0;font:400 14px var(--font-mono);background:#f7f9f8}.copy-row .button{flex-shrink:0;font-size:14px;padding:8px 14px}
 #schedule-table[data-overview=false] .cell.has-lessons{padding-right:0}
 #schedule-table .cell-add.compact{display:none;position:static;width:100%;height:44px;min-height:44px;padding:4px;border:0;border-top:1px dashed #b6c8bc;background:#f3f8f4;opacity:1;pointer-events:auto}
 #schedule-table .cell.has-lessons:hover .cell-add.compact,#schedule-table .cell.has-lessons:focus-within .cell-add.compact{display:block}
 #schedule-table .cell-add.compact span{opacity:1;display:inline-flex;gap:8px}
 @media(hover:none){#schedule-table .cell-add.compact{display:block}}
 @media(max-width:600px){.period-toolbar{gap:12px;padding-bottom:12px}.period-picker,.version-picker{width:100%}.period-toolbar label{flex:1;min-width:160px}.period-toolbar select{width:100%;min-width:0}.version-picker label{flex-basis:100%}.workspace-dialog .drawer-header,.workspace-dialog .drawer-body,.workspace-dialog .drawer-footer{padding:16px}}
+
+/* UX polish: compact header/toolbar, clear primary action, overview hint, DnD feedback, course groups, template library. */
+.app-header{min-height:76px;padding:12px 24px}
+.document-heading h1{font-size:24px;line-height:1.25;margin:0 0 2px}
+main{height:calc(100dvh - 76px)}
+.period-toolbar{background:#f7f9f8;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:12px;gap:8px 16px;align-items:center}
+.period-picker,.version-picker{align-items:center;gap:8px}
+.period-toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:14px;color:var(--p-muted)}
+.period-toolbar label>select{margin-top:0;width:auto;min-width:190px;max-width:260px;min-height:44px;background-color:#fff}
+.period-toolbar .button.danger:not(:disabled){border-color:#d6a1aa;color:var(--error);background:#fff1f3}
+.period-toolbar .button.danger:not(:disabled):hover{border-color:var(--error);background:#fce1e6}
+.filters .search-add.primary{background:var(--p-action);border-color:var(--p-action);color:var(--p-action-ink);min-height:48px;padding:12px 16px;font-size:14px}
+.filters .search-add.primary:hover{background:#3a433d;border-color:#3a433d}
+#reset-filters.is-active{color:var(--success);background:#edf8f1;font-weight:500}
+.filter-summary{color:var(--p-muted);font-size:12px;padding-left:8px;border-left:1px solid var(--line)}
+.overview-edit{display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.overview-pill{background:#232323eb;color:#fff;font-size:14px;line-height:1.4;padding:10px 16px;border-radius:999px;box-shadow:0 4px 16px #00000028;pointer-events:none}
+.overview-edit:hover .overview-pill{background:#276546}
+#schedule-table .lesson-subject{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}
+#schedule-table .lesson-title{display:block;font-size:12px;line-height:1.25}
+#schedule-table .lesson-teacher{display:block;font-size:12px;line-height:1.2;color:#4a5449;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#schedule-table[data-overview=true] .lesson-teacher{display:none}
+#schedule-table .lesson-card.dragging{opacity:.45}
+#schedule-table td.cell.drop-target{background:#e4f5ea;outline:2px solid var(--success);outline-offset:-2px}
+.template-picker{background:#edf8f1;border:1px solid #c3dfd0;border-radius:8px;padding:12px}
+.template-picker label{color:#234c32;font-weight:500;font-size:14px}
+.template-picker select{margin-top:8px;background-color:#fff;font-size:14px}
+.group-checks{display:flex;flex-direction:column;gap:8px;max-height:240px;padding:8px}
+.group-course-block{display:flex;flex-direction:column;gap:4px}
+.group-course-btn{align-self:stretch;display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:8px 10px;border:0;border-radius:6px;background:#eef3ef;color:#2e4a38;font-size:14px;font-weight:500;text-align:left}
+.group-course-btn:hover{background:#dfebe3}
+.group-course-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.form-checks{display:flex;flex-direction:column;gap:4px}
+#template-dialog .drawer-footer{display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:12px;padding:16px 24px}
+#template-dialog .drawer-footer .button{font-size:14px;min-height:44px;padding:8px 16px}
+#template-dialog .button.danger{border-color:#d6a1aa;color:var(--error);background:#fff1f3}
+#template-dialog .button.danger:hover{border-color:var(--error);background:#fce1e6}
+.database-toolbar{flex-wrap:wrap}
+.database-toolbar .button.primary{background:var(--p-action);border-color:var(--p-action);color:var(--p-action-ink);min-height:48px}
+.database-toolbar .button.primary:hover{background:#3a433d;border-color:#3a433d}
+.template-row{cursor:default;border-left:4px solid transparent;padding:14px 12px;gap:16px}
+.template-row.dept-vm{border-left-color:#d9c243}
+.template-row.dept-vega{border-left-color:#8eb555}
+.template-row.dept-other{border-left-color:#68b1d6}
+.template-info{min-width:0;flex:1}
+.template-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.template-badges{display:inline-flex;flex-wrap:wrap;gap:6px}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#eef3ef;color:#324e3c;font-size:12px;line-height:1.4;font-weight:400}
+.template-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.template-actions .button{font-size:14px;padding:8px 14px;min-height:44px}
+.template-actions .text-button{font-size:14px;color:var(--success);min-height:44px}
+.database-empty-box{padding:24px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;color:var(--p-muted);font-size:14px}
+@media(max-width:1100px){
+  main{height:auto}
+  .period-toolbar label{flex-direction:column;align-items:flex-start;gap:4px}
+  .period-toolbar label>select{width:100%;max-width:none;min-width:180px}
+}
+@media(max-width:600px){
+  .app-header{padding:12px 16px}
+  .period-toolbar{padding:8px}
+  .period-toolbar label{width:100%;flex-direction:column;align-items:flex-start;gap:4px}
+  .period-toolbar label>select{width:100%;min-width:0;max-width:none}
+  .template-row{flex-direction:column;align-items:stretch;gap:12px}
+  .template-actions{width:100%}
+  .template-actions .button{flex:1}
+  #template-dialog .drawer-footer{padding:12px 16px}
+}
+@media(max-width:360px){
+  .group-course-grid{grid-template-columns:1fr}
+}

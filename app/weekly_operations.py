@@ -12,8 +12,8 @@ class PendingOperationError(ValueError):
 
 def require_ready(state):
     if state.get('pending_operation') or state.get('pending_lesson'):
-        raise PendingOperationError('Есть незавершённая недельная операция. Проверьте /api/board/operation '
-                                    'и завершите или отмените её перед новыми изменениями.')
+        raise PendingOperationError('Есть незавершенная недельная операция. Проверьте /api/board/operation '
+                                    'и завершите или отмените ее перед новыми изменениями.')
 
 
 def observed(snapshot, kind, item_id):
@@ -60,7 +60,7 @@ def inspect(state, snapshot):
 def drive(state, operation_id, action='complete'):
     operation = state.get('pending_operation')
     if operation is None or operation['id'] != operation_id:
-        raise LookupError('Незавершённая операция с таким ID не найдена')
+        raise LookupError('Незавершенная операция с таким ID не найдена')
     if operation['board_id'] != canvas.board_id():
         raise ValueError('Для восстановления нужна исходная доска операции')
     operation.update(goal=action,status='pending',completed=0,error=None)
@@ -74,8 +74,8 @@ def drive(state, operation_id, action='complete'):
             if actual != target:
                 if actual != other:
                     operation['status'] = 'blocked'
-                    raise PendingOperationError('Объект изменён вручную после начала операции. '
-                                                'Верните его к одному из сохранённых состояний; автоматическая перезапись отменена.')
+                    raise PendingOperationError('Объект изменен вручную после начала операции. '
+                                                'Верните его к одному из сохраненных состояний; автоматическая перезапись отменена.')
                 if target is None:
                     canvas.delete_item(item['kind'],item['id'])
                 elif item['kind'] == 'texts':
@@ -88,7 +88,7 @@ def drive(state, operation_id, action='complete'):
                     canvas.put_stroke(item_id=item['id'],**target)
                 snapshot = canvas.snapshot()
                 if observed(snapshot,item['kind'],item['id']) != target:
-                    raise PendingOperationError('Доска не подтвердила ожидаемый результат. Операция остаётся в журнале.')
+                    raise PendingOperationError('Доска не подтвердила ожидаемый результат. Операция остается в журнале.')
             operation['completed'] = index + 1
             storage.save(state)
         return finalize(state)

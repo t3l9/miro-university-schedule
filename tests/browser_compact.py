@@ -50,7 +50,7 @@ def check(base):
             page.screenshot(path=str(out/'compact-editing.png'),full_page=True)
             # Publication status must not claim the old layout already matches the new sheet.
             page.evaluate('(rev)=>acceptPublication({status:"done",board_url:"https://cnvs.app/#old",published_revision:rev})',state['revision'])
-            expect(page.locator('#save-state')).to_have_text('Новое оформление ещё не опубликовано')
+            expect(page.locator('#save-state')).to_have_text('Новое оформление еще не опубликовано')
             page.evaluate('acceptPublication({...state.publication,published_layout:state.notation.version})')
             expect(page.locator('#save-state')).to_have_text('Опубликована текущая ревизия')
             assert requests.get(base+'/api/planner').json()['lessons']==state['lessons']

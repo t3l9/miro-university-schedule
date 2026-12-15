@@ -1,7 +1,7 @@
 """Resource identity: explicit IDs, normalized aliases, and visible uncertainty."""
 import unicodedata
 from typing import Literal
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 from .svg_text import ExportTextModel
 
 
@@ -38,6 +38,38 @@ class Room(Teacher):
         if any(len(alias)>100 for alias in self.aliases):
             raise ValueError('Алиас аудитории не должен превышать 100 символов')
         return self
+
+
+class LessonTemplate(ExportTextModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    id: str = Field(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    subject: str = Field(min_length=1, max_length=300)
+    lesson_type: Literal['лекция', 'практика', 'лабораторная', 'семинар', 'блок'] = 'лекция'
+    department: Literal['vm', 'vega', 'other'] = 'vm'
+    duration: int = Field(default=1, ge=1, le=12)
+    format: Literal['очно', 'дистанционно', 'гибрид'] = 'очно'
+    teacher_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    room_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    teacher: str = Field(default='', max_length=200)
+    room: str = Field(default='', max_length=100)
+    notes: str = Field(default='', max_length=1000)
+
+
+def sync_templates_with_catalog(templates, catalog):
+    result = []
+    for template in templates:
+        item = dict(template)
+        for kind in ('teacher', 'room'):
+            identity = item.get(kind + '_id')
+            if not identity:
+                continue
+            record = next((r for r in entries(catalog, kind) if r['id'] == identity), None)
+            if record is None:
+                item[kind + '_id'] = None
+            else:
+                item[kind] = record['name']
+        result.append(item)
+    return result
 
 
 class ResourceCatalog(ExportTextModel):

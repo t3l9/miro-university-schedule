@@ -50,7 +50,7 @@ class CompactScheduleTests(unittest.TestCase):
         root=ET.fromstring(planner_render.sheet(state));text=' '.join(root.itertext())
         self.assertEqual(root.attrib['width'],'3936')
         for day in ['ПН','ВТ','СР','ЧТ','ПТ','СБ']:self.assertEqual([n.text for n in root.findall('s:text',NS)].count(day),2)
-        self.assertIn('Iн — нечётные',text);self.assertIn('*пг',text)
+        self.assertIn('Iн - нечетные',text);self.assertIn('*пг',text)
         self.assertTrue(any(node.attrib.get('fill')=='#fff56d' for node in root.findall('.//s:rect',NS)))
         self.assertLess(float(root.attrib['height']),2000)
 

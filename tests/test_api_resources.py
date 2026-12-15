@@ -232,3 +232,25 @@ class ApiResourcesTests(unittest.TestCase):
         self.assertEqual(migrated['lessons'],current['lessons'])
         self.assertEqual(repository.historical(1)['lessons'][lesson['id']]['teacher_id'],None)
         self.assertEqual(migrated['settings']['resources'],{'teachers':[],'rooms':[]})
+
+    def test_lesson_templates_crud_catalog_sync_and_roundtrip(self):
+        self.catalog()
+        templates=[{'id':'tpl1','subject':'Математический анализ','lesson_type':'лекция','department':'vm','duration':1,'format':'очно','teacher_id':'t1','teacher':'Иванов','room_id':'r1','room':'А-311','notes':'Поток'}]
+        response=self.client.put('/api/planner/templates',json=templates,headers=self.headers())
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(len(response.json()['settings']['templates']),1)
+        # Renaming a teacher in catalog syncs template teacher name; deleting clears teacher_id without failing.
+        catalog=response.json()['settings']['resources']
+        catalog['teachers'][0]['name']='Иванов И.И.'
+        renamed=self.client.put('/api/planner/resources',json=catalog,headers=self.headers())
+        self.assertEqual(renamed.status_code,200,renamed.text)
+        self.assertEqual(renamed.json()['settings']['templates'][0]['teacher'],'Иванов И.И.')
+        removed=self.client.put('/api/planner/resources',json={'teachers':[],'rooms':catalog['rooms']},headers=self.headers())
+        self.assertEqual(removed.status_code,200,removed.text)
+        self.assertIsNone(removed.json()['settings']['templates'][0]['teacher_id'])
+        self.assertEqual(removed.json()['settings']['templates'][0]['teacher'],'Иванов И.И.')
+        # Export/import preserves templates.
+        exported=self.client.get('/api/planner/export').content
+        restored=self.client.post('/api/planner/import',content=exported,headers=self.headers())
+        self.assertEqual(restored.status_code,200,restored.text)
+        self.assertEqual(restored.json()['settings']['templates'],removed.json()['settings']['templates'])

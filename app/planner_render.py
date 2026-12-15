@@ -43,7 +43,11 @@ def sheet(state,day=None,week=0,group=None,course=None,search=''):
             for i in range(s,s+duration):row_heights[d,i]+=math.ceil(need/duration)
 
     title=block(settings['title'].upper()+' '+settings['academic_year']+' УЧЕБНОГО ГОДА',24,width-2*MARGIN-16,True)
-    version=block('версия '+settings['version'],12,width-2*MARGIN-16)
+    import re
+    raw_version=settings['version'].strip()
+    stripped=re.sub(r'^(?:версия\s+)+','',raw_version,flags=re.IGNORECASE).strip()
+    version_text=('версия '+stripped) if re.match(r'^версия(?:\s|$)',raw_version,flags=re.IGNORECASE) else 'версия '+raw_version
+    version=block(version_text,12,width-2*MARGIN-16)
     filters=[v for v in [day, str(week)+'н' if week else '',course,'Группа: '+groups[0]['name'] if group else '', 'Поиск: '+search if search else ''] if v]
     filter_lines=block(' · '.join(filters),12,width-2*MARGIN-16) if filters else []
     banner_height=size(title+version+filter_lines)+12
@@ -128,7 +132,7 @@ def sheet(state,day=None,week=0,group=None,course=None,search=''):
         rect(x,footer_y,cw,course_height,'#595959');draw(label,x+cw/2,footer_y+4,cw-8,'#ffffff',True)
         out.append(f'<path d="M{x} {header_y} V{footer_y+course_height}" stroke="#555555" stroke-width="1.5"/>')
     draw(legend_lines,MARGIN,legend_y,legend_width)
-    for n,(color,label) in enumerate([(COLORS['vega'],'Ведёт кафедра Веги'),(COLORS['vm'],'Ведёт кафедра ВМ'),(COLORS['other'],'Ведут другие кафедры'),('#ffffff','* Изменения')]):
+    for n,(color,label) in enumerate([(COLORS['vega'],'Ведет кафедра Веги'),(COLORS['vm'],'Ведет кафедра ВМ'),(COLORS['other'],'Ведут другие кафедры'),('#ffffff','* Изменения')]):
         cw=min(300,width-2*MARGIN);rect(color_x,color_y+n*24,cw,24,color)
         text(color_x+4,color_y+n*24+16,label,12,'#c90000' if n==3 else '#111111',available=cw-8)
     out.append('</svg>');return ''.join(out)

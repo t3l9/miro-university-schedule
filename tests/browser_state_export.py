@@ -77,15 +77,15 @@ def check(base):
             assert requests.get(base+'/api/planner',timeout=10).json()['settings']['slot_times'][0]==''
             # Escape and close share the same guard, with actual draft retention.
             expect(page.locator('#settings-button')).to_be_enabled();page.locator('#settings-button').click()
-            title=page.locator('#settings-form [name=title]');title.fill('Несохранённые настройки')
+            title=page.locator('#settings-form [name=title]');title.fill('Несохраненные настройки')
             assert page.evaluate("()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented}")
             page.keyboard.press('Escape');expect(page.locator('#confirm-dialog')).to_be_visible()
-            page.locator('#confirm-cancel').click();expect(title).to_have_value('Несохранённые настройки')
+            page.locator('#confirm-cancel').click();expect(title).to_have_value('Несохраненные настройки')
             page.locator('#close-settings').click();page.locator('#confirm-ok').click()
             expect(page.locator('#settings-dialog')).not_to_be_visible()
-            page.locator('#settings-button').click();expect(title).not_to_have_value('Несохранённые настройки')
+            page.locator('#settings-button').click();expect(title).not_to_have_value('Несохраненные настройки')
             # Saving freezes the draft and prevents Escape from dropping its outcome.
-            title.fill('Сохранённые настройки')
+            title.fill('Сохраненные настройки')
             puts=[];page.route('**/api/planner/settings',lambda route:puts.append(route))
             page.locator('#save-settings').click();wait_routes(page,puts,1)
             expect(title).to_be_disabled();page.keyboard.press('Escape')
@@ -119,7 +119,7 @@ def check(base):
             settings=requests.get(base+'/api/planner',timeout=10).json()['settings']
             document={'schema_version':1,'settings':settings,'lessons':[
                 {'subject':'Верный предмет','day':'Вторник','slot':1,'groups':['g1'],'weeks':[1],'notes':'маркер'},
-                {'subject':'Исключённый предмет','day':'Вторник','slot':2,'groups':['g1'],'weeks':[1]},
+                {'subject':'Исключенный предмет','day':'Вторник','slot':2,'groups':['g1'],'weeks':[1]},
                 {'subject':'Другой курс','day':'Вторник','slot':1,'groups':['g5'],'weeks':[1],'notes':'маркер'}]}
             assert requests.post(base+'/api/planner/import',headers={'If-Match':requests.get(base+'/api/planner').headers['ETag']},json=document,timeout=10).status_code==200
             page.reload(wait_until='networkidle');page.locator('#course-filter').select_option('1 курс');page.locator('#group-filter').select_option('g1')
@@ -134,7 +134,7 @@ def check(base):
             for key in ('course','search','day','week','group'):
                 assert parse_qs(urlparse(image_url).query)[key]==params[key]
             text=' '.join(ET.fromstring(requests.get(base+image_url,timeout=10).text).itertext())
-            assert 'Верный предмет' in text and 'Исключённый предмет' not in text and 'Другой курс' not in text
+            assert 'Верный предмет' in text and 'Исключенный предмет' not in text and 'Другой курс' not in text
             printed.close()
             # Measure actual SVG text boxes with browser fallback fonts, not estimates alone.
             document['settings']['title']='Ш'*200

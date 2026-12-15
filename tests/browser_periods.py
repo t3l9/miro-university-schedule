@@ -31,7 +31,7 @@ def check(base):
             version = requests.get(base + '/api/planner').json()['workspace']['versions'][0]['id']
             page.locator('#table-zoom').select_option('100')
             page.locator('[data-lesson]').first.click()
-            page.locator('[name=room]').fill('Изменённая аудитория')
+            page.locator('[name=room]').fill('Измененная аудитория')
             page.locator('#save-lesson').click()
             expect(page.locator('#lesson-dialog')).not_to_be_visible()
             page.locator('#version-select').select_option(version)

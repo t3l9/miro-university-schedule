@@ -104,14 +104,14 @@ class ExportTests(unittest.TestCase):
 
     def test_export_applies_course_search_day_week_and_group_together(self):
         self.create(subject='Верный предмет',notes='маркер')
-        self.create(subject='Исключённый предмет',slot=2)
+        self.create(subject='Исключенный предмет',slot=2)
         self.create(subject='Другой курс',groups=['g5'],notes='маркер')
         response=self.client.get('/api/planner/sheet.svg',params={'day':'Понедельник','week':1,
             'group':'g1','course':'1 курс','search':'маркер'})
         self.assertEqual(response.status_code,200,response.text)
         text=' '.join(ET.fromstring(response.text).itertext())
         self.assertIn('Верный предмет',text)
-        self.assertNotIn('Исключённый предмет',text)
+        self.assertNotIn('Исключенный предмет',text)
         self.assertNotIn('Другой курс',text)
         self.assertNotIn('КМБО-21-25',text)
         self.assertIn('Поиск: маркер',text)

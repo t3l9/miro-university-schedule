@@ -37,7 +37,7 @@ def check(base):
             expect(page.locator('#settings-form')).to_have_attribute('data-state','editing')
             page.locator('#save-settings').click()
             expect(page.locator('#settings-dialog')).not_to_be_visible()
-            expect(page.locator('#save-state')).to_have_text('Черновик сохранён')
+            expect(page.locator('#save-state')).to_have_text('Черновик сохранен')
             page.locator('[data-view=schedule]').click()
             page.locator('#add-button').click()
             page.locator('[name=subject]').fill('Алгебра')

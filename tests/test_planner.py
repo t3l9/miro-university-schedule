@@ -70,7 +70,8 @@ class PlannerTests(unittest.TestCase):
     def test_subgroups_parity_and_independent_partitions(self):
         self.create(subgroup='1', weeks=list(range(1,17,2)))
         self.create(subgroup='2', weeks=list(range(1,17,2)), teacher='Петров', room='А-312')
-        self.create(subgroup='1', weeks=list(range(2,17,2)))
+        self.create(slot=2, subgroup='1', weeks=list(range(1,17,2)))
+        self.create(slot=2, subgroup='1', weeks=list(range(2,17,2)))
         result = self.client.post('/api/planner/lessons', json=self.lesson(subgroup='2*', teacher='',room=''))
         self.assertEqual(result.status_code, 409)
 
@@ -128,7 +129,7 @@ class PlannerTests(unittest.TestCase):
     def document(self, count, **changes):
         settings = planner.preset()
         cells = product(planner.DAYS, range(1, settings['slots_count'] + 1),
-                        [g['id'] for g in settings['groups']], range(1, 17))
+                        [g['id'] for g in settings['groups']], range(1, 3))
         lessons = [self.lesson(day=day, slot=slot, groups=[group], weeks=[week],
                                teacher='', room='', **changes)
                    for day, slot, group, week in islice(cells, count)]
@@ -239,6 +240,18 @@ class PlannerTests(unittest.TestCase):
         self.assertNotIn('КММО-12-25',svg)
         self.assertEqual(self.client.get('/api/planner/sheet.svg?week=20').status_code,400)
 
+    def test_cell_limit_max_two_lessons(self):
+        first = self.create(subject='Алгебра', weeks=[1])
+        self.create(subject='Физика', weeks=[2])
+        third = self.client.post('/api/planner/lessons', json=self.lesson(subject='История', weeks=[3]))
+        self.assertEqual(third.status_code, 409, third.text)
+        self.assertTrue(any('не более 2 занятий в ячейке' in r for c in third.json()['conflicts'] for r in c['reasons']))
+        # Editing an existing lesson in a 2-lesson cell still succeeds.
+        rev = self.client.get('/api/planner').json()['revision']
+        edited = self.client.put('/api/planner/lessons/' + first['id'],
+                                 json=self.lesson(subject='Алгебра (обн.)', weeks=[1, 3]),
+                                 headers={'If-Match': str(rev)})
+        self.assertEqual(edited.status_code, 200, edited.text)
 
 
 if __name__=='__main__':unittest.main()

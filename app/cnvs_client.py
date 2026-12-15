@@ -26,7 +26,7 @@ _last_request = 0.0
 def _session():
     if not hasattr(_local, "session"):
         session = requests.Session()
-        # После обрыва POST результат записи неизвестен — не повторяем вслепую.
+        # После обрыва POST результат записи неизвестен - не повторяем вслепую.
         retry = Retry(total=3, backoff_factor=0.5,
                       status_forcelist=[429, 502, 503, 504],
                       allowed_methods={"GET", "DELETE"})
@@ -130,7 +130,7 @@ class SemesterBoardAdapter:
                 raise ValueError('Лист слишком большой для cnvs.app. Сократите примечания или число занятий.')
             images.append({'x':sheet.x,'y':sheet.y,'width':sheet.width,'height':sheet.height,
                 'dataUrl':'data:image/svg+xml;base64,'+base64.b64encode(raw).decode('ascii')})
-        plan = {'mode':'draw','author':'ai:semester-planner','content':{'images':images}}
+        plan = {'mode':'draw','author':'ai:semester-planner','lock':'write','content':{'images':images}}
         if len(json.dumps(plan).encode('utf-8')) > self.MAX_BODY_BYTES:
             raise ValueError('Все листы вместе превышают лимит атомарной публикации cnvs.app.')
         return plan
@@ -158,4 +158,6 @@ class SemesterBoardAdapter:
             actual = images.get(image_id,{})
             if any(actual.get(key) != expected[key] for key in ('x','y','width','height','dataUrl')):
                 raise ValueError('Проверка содержимого новой доски не пройдена; ссылка не переключена.')
-        return PublishedBoard(board_id=receipt['id'],url=CNVS_API_BASE+'/#'+receipt['id'],image_ids=tuple(ids))
+        raw_key = receipt.get('access_key')
+        access_key = raw_key.strip() if isinstance(raw_key, str) and raw_key.strip() else None
+        return PublishedBoard(board_id=receipt['id'],url=CNVS_API_BASE+'/#'+receipt['id'],image_ids=tuple(ids),access_key=access_key)

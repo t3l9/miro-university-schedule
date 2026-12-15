@@ -97,8 +97,13 @@ def check_editor(base):
         # Не публикуем тестовые занятия во внешний сервис; проверяем UI прогресса отдельно.
         job={'job_id':'browser-publication','status':'running','completed':0,'total':6,'board_url':'https://cnvs.app/#test','published_revision':0}
         page.route('**/api/planner/publish', lambda route:route.fulfill(status=202,json=job))
-        page.route('**/api/planner/publication', lambda route:route.fulfill(json={**job,'status':'done','completed':6}))
+        page.route('**/api/planner/publication', lambda route:route.fulfill(json={**job,'status':'done','completed':6,'access_key':'k9x2m4p7'}))
         page.locator('#publish-button').click()
+        expect(page.locator('#publish-dialog')).to_be_visible()
+        expect(page.locator('#publish-url')).to_have_value('https://cnvs.app/#test')
+        expect(page.locator('#publish-key')).to_have_value('k9x2m4p7')
+        page.locator('#done-publish').click()
+        expect(page.locator('#publish-dialog')).not_to_be_visible()
         expect(page.locator('#board-link')).to_be_visible()
         expect(page.locator('#publish-button')).to_be_enabled()
         page.set_viewport_size({'width':390,'height':844})

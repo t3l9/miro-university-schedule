@@ -21,6 +21,7 @@ class PublishedBoard:
     board_id: str
     url: str
     image_ids: tuple[str, ...]
+    access_key: str | None = None
 
 
 @dataclass(frozen=True)
