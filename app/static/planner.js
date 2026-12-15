@@ -3,7 +3,6 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shortDays = ['Пн','Вт','Ср','Чт','Пт','Сб'];
 const plural = (n,one,few,many) => n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many;
-// The server snapshot never contains unsaved form values.
 let state, day = '', editing = null, editingTemplate = null, toastTimer, activeView = 'schedule';
 const ui = {
   load:{requestId:0,acceptedId:0,active:0,minimumRevision:0,error:null},
@@ -114,7 +113,6 @@ function showError(target, error) {
   const first = owner && displayFieldErrors(owner, issues);
   if (first) first.focus(); else target.scrollIntoView({block:'nearest'});
 }
-// Field messages share one accessible presentation for native and API validation.
 let errorSequence = 0;
 function clearFieldErrors(owner) {
   owner.querySelectorAll('.field-error').forEach(n => n.remove());
@@ -668,9 +666,6 @@ $('#schedule-table').addEventListener('drop', async e=>{
   catch(error){await confirmAction('Не удалось перенести занятие',error.message+(error.conflicts?.length?' '+error.conflicts.map(c=>c.subject+': '+c.reasons.join('; ')).join('. '):''),'Понятно');}
 });
 
-
-
-
 function updateResourceStatus() {
   for(const kind of ['teacher','room']) {
     const id=field(kind+'_id').value,text=field(kind).value.trim();
@@ -715,7 +710,6 @@ $('#table-zoom').onchange=render;
 $('#overview-edit').onclick=()=>{$('#table-zoom').value='100';render();$('#table-scroll').focus();};
 new ResizeObserver(()=>{if(state)applyTableZoom();}).observe($('#table-scroll'));
 
-// Navigation leaves form drafts in their guarded modal editors.
 const viewTitles={schedule:'Расписание',lessons:'База занятий',teachers:'Преподаватели',rooms:'Аудитории'};
 function navigate(view){
   activeView=view;

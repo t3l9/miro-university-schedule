@@ -23,6 +23,24 @@ cp .env.example .env
 Сервис по умолчанию слушает `127.0.0.1:5001` (переменные `APP_HOST`, `APP_PORT`, `APP_RELOAD` в `.env`).
 Поддерживаемый запуск в продакшене: `python run.py --production`, один worker, reload отключен.
 
+### Запуск в Docker
+
+Сборка образа и экспорт в один файл для передачи на другую машину (например, под Windows/Linux `amd64`):
+
+```sh
+docker build --platform linux/amd64 -t vega-schedule:latest .
+docker save vega-schedule:latest | gzip > vega-schedule-image.tar.gz
+```
+
+Запуск на целевой машине из папки с `vega-schedule-image.tar.gz` и `docker-compose.yml`:
+
+```sh
+docker load -i vega-schedule-image.tar.gz
+docker compose up -d
+```
+
+После запуска редактор доступен на http://localhost:5001, данные SQLite сохраняются в папке `data/`. Остановка: `docker compose down`.
+
 ## Возможности редактора
 
 По умолчанию открывается шаблон на 17 групп (бакалавриат 1-4 курсов и магистратура 1-2 курсов), понедельник - суббота, 7 пар и 16 учебных недель. Параметры семестра, группы, порядок столбцов, число недель и время пар редактируются в «Настройках».

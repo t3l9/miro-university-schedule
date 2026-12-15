@@ -27,12 +27,6 @@ from .config import DAYS, TIME_SLOTS, COLORS_BY_TYPE, FORMAT_ICONS, WEEKS, WEEK_
 from .cnvs_client import CnvsError
 
 
-# ============================================================
-# Enum'ы - превращаются в dropdown'ы в Swagger UI
-# ============================================================
-
-# Динамически собираем Enum'ы из config.py, чтобы не дублировать значения.
-# StrEnum (Python 3.11+) удобен, но для совместимости делаем через (str, Enum).
 DayEnum = Enum("DayEnum", {d: d for d in DAYS}, type=str)
 SlotEnum = Enum("SlotEnum", {s.replace(":", "_").replace("-", "_"): s for s in TIME_SLOTS}, type=str)
 LessonTypeEnum = Enum(
@@ -47,10 +41,6 @@ WeekEnum = Enum(
     type=str,
 )
 
-
-# ============================================================
-# Pydantic-модели запроса/ответа
-# ============================================================
 
 class LessonCreate(BaseModel):
     """Данные для создания новой пары."""
@@ -189,10 +179,6 @@ class ErrorResponse(BaseModel):
     error: str
 
 
-# ============================================================
-# Приложение
-# ============================================================
-
 @asynccontextmanager
 async def lifespan(app):
     from . import planner, planner_publish, cnvs_client
@@ -228,16 +214,13 @@ app = FastAPI(
         "переноси через `POST /api/lessons/{id}/move`."
     ),
     version="2.0.0",
-    # Хочешь поменять URL Swagger UI? docs_url="/swagger"
 )
 
 
 app.add_middleware(obs.RequestLogMiddleware)
 
-# ---- Обработчики ошибок ----
 # ValueError из бизнес-логики -> 400, LookupError -> 404, CnvsError -> прокидываем код cnvs.app.
 # Неожиданные ошибки логируются на сервере.
-
 
 
 @app.exception_handler(ValueError)
@@ -270,10 +253,6 @@ async def _unhandled_exception_handler(_, exc: Exception):
     )
 
 
-# ============================================================
-# Health / Meta
-# ============================================================
-
 @app.get("/api/health", response_model=HealthResponse, tags=["Health"],
          summary="Проверка живости")
 async def health():
@@ -293,10 +272,6 @@ async def meta():
         "colors_by_type": COLORS_BY_TYPE,
     }
 
-
-# ============================================================
-# Board
-# ============================================================
 
 @app.post(
     "/api/board/init",
@@ -367,10 +342,6 @@ def board_sync(
     """
     return schedule.sync_from_board(preview=preview, detect_week=detect_week)
 
-
-# ============================================================
-# Lessons
-# ============================================================
 
 @app.get(
     "/api/lessons",

@@ -1,0 +1,19 @@
+services:
+  schedule:
+    build: .
+    image: vega-schedule:latest
+    container_name: vega-schedule
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "5001"
+      PLANNER_STORAGE_FILE: "/data/planner-storage.json"
+      STORAGE_FILE: "/data/cnvs-storage.json"
+      BACKUP_DIR: "/data/backups"
+    volumes:
+      - ./data:/data
